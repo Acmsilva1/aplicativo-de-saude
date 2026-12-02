@@ -1,3 +1,5 @@
+import '../../styles/assessmentSections.css';
+import { bindAssessmentSections } from './service/assessmentSections.js';
 import { confirmAction, showToast } from './service/uiConfirmation.js';
 import { WATER_AMOUNTS_ML, waterAmountLabel } from './service/waterIntakeService.js';
 import { DIET_MEALS, DIET_WEEK, dietDayIndex, dietForDate, todayDietDate } from './service/dietasService.js';
@@ -952,8 +954,10 @@ export function renderSaudeContent(container, {
     });
     if (!opened) showToast('Não foi possível gerar o PDF. Tente de novo.', { type: 'error' });
   }));
+  const assessmentSections = bindAssessmentSections(container.querySelector('[data-assessment-form]'));
   container.querySelector('[data-assessment-form]')?.addEventListener('submit', (event) => {
     event.preventDefault();
+    if (!assessmentSections.validate()) return;
     const form = event.currentTarget;
     const data = Object.fromEntries(new FormData(form).entries());
     const editing = form.dataset.editing === 'true';

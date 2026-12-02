@@ -109,7 +109,10 @@ const saves=createBackgroundSaves(({settled})=>{
  const form=sameModule?app.querySelector('form'):null;
  const preserveUi=sameModule?app.querySelector('[data-preserve-ui]'):null;
  // A completion must not replace a form the user has started typing in.
- if(settled&&form){
+ if(app.querySelector('[data-assessment-section][open]')){
+  // Keep native dialogs in the top layer while unrelated background saves finish.
+  syncBackgroundSaveStatus(saves.pending);
+ }else if(settled&&form){
   const forms=[...app.querySelectorAll('form')];
   const focused=document.activeElement;
   render();

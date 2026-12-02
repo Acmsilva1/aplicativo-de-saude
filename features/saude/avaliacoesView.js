@@ -207,6 +207,21 @@ export function renderAssessmentDetail(assessment, { editable = false, profile =
   </section>`;
 }
 
+/** Each section stays in the assessment form; dialogs never clone or reset inputs. */
+function assessmentSection(key, title, subtitle, content) {
+  const id = `av-section-${key}`;
+  return `<button type="button" class="av-section av-section-trigger" data-assessment-section-open="${esc(key)}" aria-controls="${id}" aria-haspopup="dialog">
+    <span><strong class="av-section__title">${esc(title)}</strong>${subtitle ? `<small>${esc(subtitle)}</small>` : ''}</span>${CHEVRON_FOLD}
+  </button>
+  <dialog id="${id}" class="av-section-dialog" data-assessment-section="${esc(key)}" aria-labelledby="${id}-title">
+    <div class="av-section-dialog__panel" data-assessment-section-panel>
+      <header class="av-section-dialog__header"><div><h2 id="${id}-title">${esc(title)}</h2>${subtitle ? `<p>${esc(subtitle)}</p>` : ''}</div><button type="button" class="saude-icon-btn" data-assessment-section-close aria-label="Fechar ${esc(title)}">×</button></header>
+      <div class="av-section-dialog__body av-section__body">${content}</div>
+      <footer class="av-section-dialog__footer"><button type="button" class="saude-btn" data-assessment-section-close>Voltar</button><button type="button" class="saude-btn saude-btn--primary" data-assessment-section-done>Concluir</button></footer>
+    </div>
+  </dialog>`;
+}
+
 export function renderAssessmentEditor({ assessment = null, profile = null, editing = false } = {}) {
   const a = assessment || {};
   const today = new Date().toISOString().slice(0, 10);
@@ -227,23 +242,17 @@ export function renderAssessmentEditor({ assessment = null, profile = null, edit
         <p>Preencha balança, fita e pinça — o relatório usa essas medidas automaticamente.</p>
       </div>
     </header>
-    <form class="av-form" data-assessment-form data-editing="${editing ? 'true' : 'false'}" data-id="${esc(a.id || '')}">
+    <form class="av-form" data-assessment-form novalidate data-editing="${editing ? 'true' : 'false'}" data-id="${esc(a.id || '')}">
       ${requiredLegend()}
-      <details class="av-section av-section--fold" open>
-        <summary><span class="av-section__title">1. Balança e altura</span>${CHEVRON_FOLD}</summary>
-        <div class="av-section__body av-fold-body">
+      ${assessmentSection('balance', '1. Balança e altura', '', `
           ${!profileHeight ? '<p class="av-banner av-banner--warn" role="status">Cadastre a altura do aluno para preencher automaticamente.</p>' : ''}
           ${field('avaliado_em', 'Data', a.avaliado_em || today, { type: 'date', step: '', inputmode: '', required: true, hint: 'Marca o dia da medição e a idade usada na pinça' })}
           <div class="av-row-2">
             ${field('peso_kg', 'Peso (kg)', a.peso_kg ?? '', { min: 20, max: 400, step: '0.1', required: true, hint: 'Entra no IMC, massas gorda/magra e TMB' })}
             ${field('altura_cm', 'Altura (cm)', heightValue, { min: 100, max: 250, step: '0.1', required: true, hint: heightFromCadastro ? 'Do cadastro — ajuste só se mudou' : 'Entra no IMC, Navy, TMB e faixa de peso' })}
-          </div>
-        </div>
-      </details>
+          </div>`)}
 
-      <details class="av-section av-section--fold">
-        <summary><span class="av-section__title">2. Fita métrica</span><small>Navy, RCQ e risco de cintura</small>${CHEVRON_FOLD}</summary>
-        <div class="av-section__body av-fold-body">
+      ${assessmentSection('tape', '2. Fita métrica', 'Navy, RCQ e risco de cintura', `
           <label class="av-field" for="av-protocolo_cintura"><span>Protocolo da cintura ${REQUIRED_MARK}</span><select name="protocolo_cintura" id="av-protocolo_cintura" required>
             <option value=""${waistProtocol === '' ? ' selected' : ''}>Confirme o local da medição</option>
             <option value="who"${waistProtocol === 'who' ? ' selected' : ''}>OMS — risco metabólico e RCQ</option>
@@ -253,13 +262,9 @@ export function renderAssessmentEditor({ assessment = null, profile = null, edit
             ${field('pescoco_cm', 'Pescoço (cm)', a.pescoco_cm ?? '', { min: 20, max: 80, required: true, hint: 'Usado na fórmula US Navy do % gordura' })}
             ${field('cintura_cm', 'Cintura (cm)', a.cintura_cm ?? '', { min: 40, max: 200, required: true, hint: 'Meça no local do protocolo selecionado. Só o protocolo OMS recebe classificação de risco.' })}
           </div>
-          ${field('quadril_cm', 'Quadril (cm)', a.quadril_cm ?? '', { min: 40, max: 200, required: true, hint: 'RCQ (cintura÷quadril) e Navy feminino' })}
-        </div>
-      </details>
+          ${field('quadril_cm', 'Quadril (cm)', a.quadril_cm ?? '', { min: 40, max: 200, required: true, hint: 'RCQ (cintura÷quadril) e Navy feminino' })}`)}
 
-      <details class="av-section av-section--fold">
-        <summary><span class="av-section__title">3. Pinça (7 dobras)</span><small>* JP3 obrigatório · 7 = JP7</small>${CHEVRON_FOLD}</summary>
-        <div class="av-section__body av-fold-body">
+      ${assessmentSection('folds', '3. Pinça (7 dobras)', '* JP3 obrigatório · 7 = JP7', `
           ${(male || female) ? `<div class="av-row-stack">
             ${field('peito_mm', 'Peito (mm)', a.peito_mm ?? '', { min: 1, max: 80, step: '0.5', required: male, hint: male ? 'Obrigatório · JP3 masculino' : 'Opcional · completa JP7' })}
             ${field('axilar_media_mm', 'Axilar média (mm)', a.axilar_media_mm ?? '', { min: 1, max: 80, step: '0.5', required: false, hint: 'Opcional · completa JP7' })}
@@ -268,18 +273,12 @@ export function renderAssessmentEditor({ assessment = null, profile = null, edit
             ${field('abdominal_mm', 'Abdominal (mm)', a.abdominal_mm ?? '', { min: 1, max: 80, step: '0.5', required: male, hint: male ? 'Obrigatório · JP3 masculino' : 'Opcional · completa JP7' })}
             ${field('suprailiaca_mm', 'Suprailíaca (mm)', a.suprailiaca_mm ?? '', { min: 1, max: 80, step: '0.5', required: female, hint: female ? 'Obrigatório · JP3 feminino' : 'Opcional · completa JP7' })}
             ${field('coxa_mm', 'Coxa (mm)', a.coxa_mm ?? '', { min: 1, max: 80, step: '0.5', required: true, hint: 'Obrigatório · JP3 (ambos os sexos)' })}
-          </div>` : '<p class="av-banner av-banner--warn">Informe o sexo do aluno para liberar as dobras corretas.</p>'}
-        </div>
-      </details>
+          </div>` : '<p class="av-banner av-banner--warn">Informe o sexo do aluno para liberar as dobras corretas.</p>'}`)}
 
-      <details class="av-section av-section--fold">
-        <summary><span class="av-section__title">4. Observações</span><small>Opcional · só histórico</small>${CHEVRON_FOLD}</summary>
-        <div class="av-section__body av-fold-body">
+      ${assessmentSection('notes', '4. Observações', 'Opcional · só histórico', `
           <input type="hidden" name="metodo_preferido" value="auto">
           <input type="hidden" name="gordura_pct_informada" value="${esc(a.gordura_pct_informada ?? '')}">
-          <label class="av-field" for="av-obs"><span>Observações</span><textarea name="observacoes" id="av-obs" rows="2" maxlength="2000" placeholder="Ex.: horário, jejum, observações da medição">${esc(a.observacoes || '')}</textarea><small>Não entra no cálculo — só histórico. Relatório: JP7 se as 7 dobras existirem; senão JP3; senão fita.</small></label>
-        </div>
-      </details>
+          <label class="av-field" for="av-obs"><span>Observações</span><textarea name="observacoes" id="av-obs" rows="2" maxlength="2000" placeholder="Ex.: horário, jejum, observações da medição">${esc(a.observacoes || '')}</textarea><small>Não entra no cálculo — só histórico. Relatório: JP7 se as 7 dobras existirem; senão JP3; senão fita.</small></label>`)}
 
       <div class="av-sticky-actions">
         <button type="button" class="saude-btn" data-action="back-to-assessments">Cancelar</button>
