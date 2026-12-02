@@ -1,3 +1,4 @@
+import { destroyAssessmentSections } from './saude/service/assessmentSections.js';
 import '../styles/saude.css';
 import '../styles/motion.css';
 import { createNavigationMotion } from './navigationMotion.js';
@@ -109,8 +110,8 @@ const saves=createBackgroundSaves(({settled})=>{
  const form=sameModule?app.querySelector('form'):null;
  const preserveUi=sameModule?app.querySelector('[data-preserve-ui]'):null;
  // A completion must not replace a form the user has started typing in.
- if(app.querySelector('[data-assessment-section][open]')){
-  // Keep native dialogs in the top layer while unrelated background saves finish.
+ if(app.querySelector('[data-assessment-form]')){
+  // Preserve the assessment form and its modal bindings during background saves.
   syncBackgroundSaveStatus(saves.pending);
  }else if(settled&&form){
   const forms=[...app.querySelectorAll('form')];
@@ -276,11 +277,11 @@ async function logout(){
   else render();
  }
 }
-function passwordChange(error=''){renderPasswordChange(app,{user:state.user,error,onLogout:logout,onSubmit:async password=>{
+function passwordChange(error=''){destroyAssessmentSections(app);renderPasswordChange(app,{user:state.user,error,onLogout:logout,onSubmit:async password=>{
  state.user=(await request('/api/auth?resource=change-password',{method:'POST',body:JSON.stringify({password})})).user;
  await enter();
 }});}
-function trialExpired(){renderTrialExpired(app,{user:state.user,onLogout:logout});}
+function trialExpired(){destroyAssessmentSections(app);renderTrialExpired(app,{user:state.user,onLogout:logout});}
 function openPrivacy(){
  const loggedIn=Boolean(state.user)&&!state.user.must_change_password;
  openPrivacyModal({
@@ -297,7 +298,7 @@ function openPrivacy(){
   },
  });
 }
-function auth(error=''){renderLogin(app,{
+function auth(error=''){destroyAssessmentSections(app);renderLogin(app,{
  error,
  onPrivacy:()=>openPrivacy(),
  onLogin:async({email,password})=>{

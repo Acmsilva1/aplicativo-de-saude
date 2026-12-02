@@ -1,7 +1,7 @@
 /** Assessment section markup + controlled DOM doubles. Browser focus/FormData tested separately. */
 import assert from 'node:assert/strict';
 import { renderAssessmentEditor } from '../features/saude/avaliacoesView.js';
-import { bindAssessmentSections } from '../features/saude/service/assessmentSections.js';
+import { bindAssessmentSections, destroyAssessmentSections } from '../features/saude/service/assessmentSections.js';
 let checks=0;
 const eq=(actual,expected,message)=>{assert.deepEqual(actual,expected,message);checks++;};
 const ok=(value,message)=>{assert.ok(value,message);checks++;};
@@ -54,7 +54,7 @@ class Element {
     this.style={getPropertyValue:n=>styles.get(n)||'',getPropertyPriority:()=>'',setProperty:(n,v)=>styles.set(n,v),removeProperty:n=>styles.delete(n)};
   }
   matches(selector) {
-    const keys={'[data-assessment-section]':'assessmentSection','[data-assessment-section-open]':'assessmentSectionOpen','[data-assessment-section-close]':'assessmentSectionClose','[data-assessment-section-done]':'assessmentSectionDone','[data-assessment-section-panel]':'assessmentSectionPanel'};
+    const keys={'[data-assessment-form]':'assessmentForm','[data-assessment-section]':'assessmentSection','[data-assessment-section-open]':'assessmentSectionOpen','[data-assessment-section-close]':'assessmentSectionClose','[data-assessment-section-done]':'assessmentSectionDone','[data-assessment-section-panel]':'assessmentSectionPanel'};
     return keys[selector]?Object.hasOwn(this.dataset,keys[selector]):this.tagName.toLowerCase()===selector.trim();
   }
   querySelectorAll(selector){return this.children.flatMap(c=>[(selector.split(',').some(s=>c.matches(s.trim()))?c:null),...c.querySelectorAll(selector)]).filter(Boolean);}
@@ -73,7 +73,7 @@ class Element {
 }
 function setup({reduced=false}={}) {
   const doc={activeElement:null};
-  const form=new Element('form');const groups={};
+  const form=new Element('form',{assessmentForm:''});const groups={};
   for(const key of ['balance','tape','folds','notes']) {
     const trigger=new Element('button',{assessmentSectionOpen:key},form);
     const dialog=new Element('dialog',{assessmentSection:key},form);
@@ -196,4 +196,64 @@ fallback.click(fg.close);
 eq(fg.dialog.open,false,'fallback close removes open attribute');
 eq(fallback.doc.activeElement,fg.trigger,'fallback close restores focus');
 fallback.binding.destroy();
+// Registry lifecycle: rendering another page must release form-capturing media listeners.
+const listenerCount=element=>[...element.listeners.values()].reduce((n,s)=>n+s.size,0);
+const root=new Element('main');
+const rootFirst=setup();const rootSecond=setup({reduced:true});
+for(const item of [rootFirst,rootSecond]){item.form.parent=root;root.children.push(item.form);item.click(item.groups.balance.trigger);}
+eq(rootFirst.media.listeners.get('change')?.size,1,'first bound form has one media listener');
+eq(rootSecond.media.listeners.get('change')?.size,1,'second bound form has one media listener');
+destroyAssessmentSections(root);await flush();
+for(const item of [rootFirst,rootSecond]) {
+  eq(item.binding.validate(),false,'root cleanup invalidates old validator');
+  eq(item.groups.balance.dialog.open,false,'root cleanup closes active modal');
+  eq(listenerCount(item.media),0,'root cleanup releases form-capturing MediaQueryList listener');
+  eq(listenerCount(item.form),0,'root cleanup releases delegated listeners');
+  for(const group of Object.values(item.groups))eq(listenerCount(group.dialog),0,'root cleanup releases dialog listeners');
+  item.click(item.groups.balance.trigger);
+  eq(item.groups.balance.dialog.open,false,'click after root cleanup cannot reopen stale dialog');
+}
+destroyAssessmentSections(root);destroyAssessmentSections(rootFirst.form);
+const emptyRoot=new Element('main');
+destroyAssessmentSections(emptyRoot);destroyAssessmentSections(null);destroyAssessmentSections(undefined);
+ok(true,'empty/detached/repeated root cleanup is safe');
+
+const rebound=setup();const firstBinding=rebound.binding;
+rebound.click(rebound.groups.tape.trigger);
+const newMedia=new Element('media');newMedia.matches=true;
+const secondBinding=bindAssessmentSections(rebound.form,{animate(){throw Error('reduced motion must skip');},matchMedia:()=>newMedia});
+await flush();
+eq(firstBinding.validate(),false,'binding a form again invalidates earlier validator');
+eq(rebound.groups.tape.dialog.open,false,'rebinding closes previous modal');
+eq(listenerCount(rebound.media),0,'rebinding removes earlier media listener');
+eq(newMedia.listeners.get('change')?.size,1,'rebinding installs exactly one new media listener');
+eq(rebound.form.listeners.get('click')?.size,1,'rebinding does not duplicate delegated click listeners');
+rebound.groups.balance.field.validity.valid=false;
+eq(secondBinding.validate(),false,'new binding validates current fields');
+eq(rebound.groups.balance.dialog.open,true,'new binding still opens invalid section');
+eq(rebound.groups.balance.field.reports,1,'new binding reports current validity');
+rebound.groups.balance.field.validity.valid=true;
+eq(secondBinding.validate(),true,'new validator works after correction');
+firstBinding.destroy();
+eq(secondBinding.validate(),true,'late old destroy cannot invalidate replacement binding');
+destroyAssessmentSections(rebound.form);await flush();
+eq(secondBinding.validate(),false,'cleanup accepts form itself as root');
+eq(rebound.groups.balance.dialog.open,false,'direct form cleanup closes replacement modal');
+eq(listenerCount(newMedia),0,'direct form cleanup releases replacement media listener');
+eq(listenerCount(rebound.form),0,'direct form cleanup removes replacement listeners');
+destroyAssessmentSections(rebound.form);
+// Native close events are queued: an old close must not steal focus from a reopened dialog.
+const closeRace=setup();const raceGroup=closeRace.groups.balance;
+closeRace.click(raceGroup.trigger);
+const raceMedia=new Element('media');raceMedia.matches=true;
+const raceBinding=bindAssessmentSections(closeRace.form,{matchMedia:()=>raceMedia});
+closeRace.click(raceGroup.trigger);
+eq(raceGroup.dialog.open,true,'replacement binding reopens section before old close event');
+await flush();
+eq(raceGroup.dialog.open,true,'queued old close does not affect reopened modal');
+eq(raceGroup.trigger.focusCount,0,'queued old close cannot steal focus from reopened modal');
+closeRace.click(raceGroup.close);await flush();
+eq(raceGroup.trigger.focusCount,1,'current close restores opener focus exactly once');
+destroyAssessmentSections(closeRace.form);
+eq(raceBinding.validate(),false);
 console.log(`Resultado: ${checks} verificações de markup e diálogos da avaliação aprovadas; FormData/foco real requerem navegador.`);

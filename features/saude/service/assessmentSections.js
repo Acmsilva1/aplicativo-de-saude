@@ -1,11 +1,21 @@
 import { animate as motionAnimate } from 'motion/mini';
 
+const bindings = new WeakMap();
+
+/** Release dialog/media listeners before their form is removed by a render. */
+export function destroyAssessmentSections(root) {
+  const forms = [...(root?.querySelectorAll?.('[data-assessment-form]') || [])];
+  if (root?.matches?.('[data-assessment-form]')) forms.unshift(root);
+  for (const form of forms) bindings.get(form)?.destroy();
+}
+
 /** Keeps section fields in their original form while native dialogs manage focus. */
 export function bindAssessmentSections(form, {
   animate = motionAnimate,
   matchMedia = globalThis.matchMedia?.bind(globalThis),
 } = {}) {
   if (!form) return { validate: () => true, destroy() {} };
+  bindings.get(form)?.destroy();
   const dialogs = [...form.querySelectorAll('[data-assessment-section]')];
   const openers = [...form.querySelectorAll('[data-assessment-section-open]')];
   const byKey = new Map(dialogs.map((dialog) => [dialog.dataset.assessmentSection, dialog]));
@@ -148,7 +158,10 @@ export function bindAssessmentSections(form, {
     done(dialog);
   }
 
-  function onClose(event) { finishClose(event.currentTarget); }
+  function onClose(event) {
+    // A queued close event from a previous binding must not affect a reopened dialog.
+    if (!event.currentTarget.open) finishClose(event.currentTarget);
+  }
   function onCancel() { cancelMotion(); } // Native Escape closes the dialog normally.
   function onPreferenceChange() { if (media?.matches) cancelMotion(); }
   form.addEventListener('click', onClick);
@@ -160,7 +173,7 @@ export function bindAssessmentSections(form, {
   if (media?.addEventListener) media.addEventListener('change', onPreferenceChange);
   else media?.addListener?.(onPreferenceChange);
 
-  return {
+  const binding = {
     validate() {
       if (destroyed) return false;
       const invalid = firstInvalid(form);
@@ -182,6 +195,9 @@ export function bindAssessmentSections(form, {
       }
       if (media?.removeEventListener) media.removeEventListener('change', onPreferenceChange);
       else media?.removeListener?.(onPreferenceChange);
+      if (bindings.get(form) === binding) bindings.delete(form);
     },
   };
+  bindings.set(form, binding);
+  return binding;
 }

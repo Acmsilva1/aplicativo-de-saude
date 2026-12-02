@@ -1,5 +1,5 @@
 import '../../styles/assessmentSections.css';
-import { bindAssessmentSections } from './service/assessmentSections.js';
+import { bindAssessmentSections, destroyAssessmentSections } from './service/assessmentSections.js';
 import { confirmAction, showToast } from './service/uiConfirmation.js';
 import { WATER_AMOUNTS_ML, waterAmountLabel } from './service/waterIntakeService.js';
 import { DIET_MEALS, DIET_WEEK, dietDayIndex, dietForDate, todayDietDate } from './service/dietasService.js';
@@ -752,6 +752,7 @@ export function renderSaudeContent(container, {
     : (typeof trialDays === 'number'
       ? `<span>Uso de teste: ${trialDays} dia${trialDays === 1 ? '' : 's'} restante${trialDays === 1 ? '' : 's'}</span>`
       : '<span>Uso de teste: 30 dias</span>');
+  destroyAssessmentSections(container);
   container.innerHTML = `<main class="app-shell"${state.loading ? ' aria-busy="true"' : ''}><header class="app-header"><div class="header-brand"><span class="header-heart">♥</span> RITMO <strong>SAÚDE</strong></div><div class="header-account"><span>${esc(state.user?.name || view.label)}</span><small>${view.label}</small><button type="button" data-action="logout"${state.loading ? ' disabled class="is-busy"' : ''}>${state.loading && /sair/i.test(state.loadingTitle || '') ? '<span class="button-busy-spinner" aria-hidden="true"></span><span>Saindo…</span>' : logoutLabel}</button></div></header>
     ${moduleNav}
     <div class="content-wrap" aria-busy="${state.loading ? 'true' : 'false'}">${state.pendingSaves ? '<div class="background-save-status" role="status" aria-live="polite">Salvando alterações…</div>' : ''}${state.loading ? `<div class="navigation-loading" role="status" aria-live="polite"><span class="navigation-loading__card"><span class="navigation-loading__spinner" aria-hidden="true"></span><span><strong>${loadingTitle}</strong><small>${loadingDetail}</small></span></span></div>` : ''}${renderNotice()}${content}</div>
