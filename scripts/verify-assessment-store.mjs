@@ -10,15 +10,22 @@ const rows = {
   ],
   health_user_roles: [{ user_id: 'student-a', role: 'student', professor_id: 'professor-a', access_enabled: true }],
   health_body_assessments: [],
+  health_diet_plans: [],
+  health_water_goals: [],
+  health_water_entries: [],
 };
 let errorOnce = null;
+let deferredRpc = null;
+let studentStatsError = null;
 let sequence = 0;
 const selectedColumns = [];
 const rpcCalls = [];
 
 async function rpc(name, args) {
   rpcCalls.push([name, args]);
+  if (deferredRpc) return new Promise((resolve) => deferredRpc.set(name, resolve));
   if (errorOnce) { const error = errorOnce; errorOnce = null; return { data: null, error }; }
+  if (name === 'health_professor_student_stats' && studentStatsError) return { data: null, error: studentStatsError };
   if (name === 'health_professor_student_stats') return { data: [], error: null };
   if (name !== 'health_professor_assessment_stats') throw new Error(`Unexpected RPC: ${name}`);
   const assessments = rows.health_body_assessments.filter((row) => row.user_id === 'student-a');
@@ -38,6 +45,9 @@ function query(table) {
   const q = {
     select(value) { columns = value; selectedColumns.push([table, value]); return q; },
     eq(key, value) { filters.push((row) => row[key] === value); return q; },
+    in(key, values) { filters.push((row) => values.includes(row[key])); return q; },
+    gte(key, value) { filters.push((row) => row[key] >= value); return q; },
+    lt(key, value) { filters.push((row) => row[key] < value); return q; },
     order() { return q; },
     maybeSingle() { single = true; return q; },
     insert(value) { action = 'insert'; payload = value; return q; },
@@ -120,6 +130,35 @@ try {
   const rpcCount = rpcCalls.length;
   assert.deepEqual(await store.getProfessorUsers('unrelated-professor'), []);
   assert.equal(rpcCalls.length, rpcCount);
+  // Both independent RPCs must start before either response is available.
+  deferredRpc = new Map();
+  let parallelFinished = false;
+  const parallelSummary = store.getProfessorUsers('professor-a').then((value) => {
+    parallelFinished = true;
+    return value;
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  const pending = deferredRpc;
+  try {
+    assert.deepEqual([...pending.keys()], ['health_professor_assessment_stats', 'health_professor_student_stats']);
+    assert.equal(parallelFinished, false);
+    pending.get('health_professor_student_stats')({ data: [], error: null });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(parallelFinished, false);
+  } finally {
+    deferredRpc = null;
+    for (const resolve of pending.values()) resolve({ data: [], error: null });
+  }
+  assert.equal((await parallelSummary).length, 2);
+  studentStatsError = { code: 'PGRST202', message: 'Could not find the function' };
+  const fallbackSummary = await store.getProfessorUsers('professor-a');
+  assert.equal(fallbackSummary[0].assessment_count, 1);
+  assert.equal(fallbackSummary[0].diet_count, 0);
+  assert.equal(fallbackSummary[0].water.total_ml, 0);
+  const statsFailure = new Error('student stats database failure');
+  studentStatsError = statsFailure;
+  await assert.rejects(store.getProfessorUsers('professor-a'), (error) => error === statsFailure);
+  studentStatsError = null;
   assert.equal(await store.deleteAssessment('student-b', id), false);
   assert.equal(await store.deleteAssessment('student-a', id), true);
   assert.equal((await store.getAssessments('student-a')).length, 0);
@@ -130,7 +169,7 @@ try {
   errorOnce = simulatedError;
   await assert.rejects(store.getProfessorUsers('professor-a'), (error) => error === simulatedError);
   assert.ok(selectedColumns.filter(([table]) => table === 'health_user_profiles').every(([, columns]) => !/email|telefone|password|token/.test(columns)));
-  console.log('Persistence: 38 contract assertions passed (in-memory DB, network disabled).');
+  console.log('Persistence: 46 contract assertions passed (in-memory DB, network disabled).');
 } finally {
   delete globalThis[testKey];
   globalThis.fetch = oldFetch;

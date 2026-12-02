@@ -393,8 +393,13 @@ export const supabaseSaudeStore = {
   async getProfessorUsers(professorId) {
     const available = await listAvailableStudents(professorId);
     if (!available.length) return [];
-    const { data: assessmentStats, error: assessmentStatsError } = await db()
-      .rpc('health_professor_assessment_stats', { p_professor_id: professorId });
+    const [
+      { data: assessmentStats, error: assessmentStatsError },
+      { data: rpcData, error: rpcErr },
+    ] = await Promise.all([
+      db().rpc('health_professor_assessment_stats', { p_professor_id: professorId }),
+      db().rpc('health_professor_student_stats', { p_professor_id: professorId }),
+    ]);
     if (assessmentStatsError) throw assessmentStatsError;
     const assessmentByUser = new Map((assessmentStats || []).map((row) => [row.user_id, row]));
     const students = available.map((student) => {
@@ -412,9 +417,6 @@ export const supabaseSaudeStore = {
       };
     });
 
-    const { data: rpcData, error: rpcErr } = await db().rpc('health_professor_student_stats', {
-      p_professor_id: professorId,
-    });
     if (!rpcErr) {
       const byId = new Map((rpcData || []).map((row) => [row.user_id, row]));
       return students.map((student) => {

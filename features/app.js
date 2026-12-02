@@ -1,4 +1,7 @@
 import '../styles/saude.css';
+import '../styles/motion.css';
+import { createNavigationMotion } from './navigationMotion.js';
+import { createRequestCache } from './requestCache.js';
 import './pwa.js';
 import { createBackgroundSaves } from './backgroundSaves.js';
 import { renderLogin } from './auth/index.js';
@@ -15,6 +18,8 @@ import { openPrivacyModal } from './privacy/index.js';
 import { openPrivacyExportPdf } from './privacy/privacyExportPdf.js';
 import { showToast } from './saude/service/uiConfirmation.js';
 const app=document.querySelector('#app');
+const animateNavigation=createNavigationMotion(app);
+const responseCache=createRequestCache({ttlMs:30000,maxEntries:40});
 const state={user:null,module:'users',loading:false,loadingTitle:'',loadingDetail:'',moduleError:'',accounts:[],accountsLoaded:false,metrics:null,profiles:[],profilesLoaded:false,diets:[],diet:null,water:null,monitor:null,selectedUserId:'',templates:[],templatesLoaded:false,template:null,templateDraft:null,dietDraft:null,dietSourceSelected:false,foodItemContext:null,foods:[],foodsLoaded:false,assessments:[],assessment:null,assessmentDraft:null,compareFromId:'',compareToId:'',notice:''};
 function beginLoading(title='Aguarde',detail='Carregando…'){
  state.loading=true;state.loadingTitle=title;state.loadingDetail=detail;
@@ -55,12 +60,23 @@ function clearAuthRedirect(){
  if(location.hash||/(access_token|type=|refresh_token)/.test(location.search))history.replaceState({},'',location.pathname);
 }
 async function request(url,options={}){
+ const method=String(options.method||'GET').toUpperCase();
+ if(method!=='GET'){
+  responseCache.clear();
+  try{return await requestNetwork(url,options);}finally{responseCache.clear();}
+ }
+ // Session/authentication checks always reach the server. Health data stays only in memory.
+ const canReuse=url.startsWith('/api/saude?')||/^\/api\/auth\?resource=(accounts|observability)$/.test(url);
+ return canReuse?responseCache.get(url,()=>requestNetwork(url,options)):requestNetwork(url,options);
+}
+async function requestNetwork(url,options={}){
  const controller=new AbortController();
  const timeout=setTimeout(()=>controller.abort(),20000);
  try{
   const r=await fetch(url,{credentials:'same-origin',headers:{'Content-Type':'application/json'},...options,signal:controller.signal});
   const data=await r.json();
   if(!r.ok){
+   if(r.status===401||r.status===403)responseCache.clear();
    const err=Error(data.error||'Ação indisponível.');
    if(data.code)err.code=data.code;
    throw err;
@@ -353,7 +369,7 @@ async function load(module,targetId=''){
   }else if(state.user.role==='professor'){
    const refreshProfiles=!state.profilesLoaded||['home','users'].includes(module);
    const needTemplates=['home','portfolio','template-detail','editTemplate','createDiet'].includes(module);
-   const needFoods=['diet-detail','editDiet','createDiet','template-detail','editTemplate','createTemplate'].includes(module);
+   const needFoods=['foods-catalog','diet-detail','editDiet','createDiet','template-detail','editTemplate','createTemplate'].includes(module);
    const [profileData,templateData,foodData]=await Promise.all([
     refreshProfiles?request('/api/saude?resource=professor-users'):Promise.resolve({users:state.profiles}),
     !needTemplates||state.templatesLoaded?Promise.resolve({templates:state.templates}):request('/api/saude?resource=professor-portfolio'),
@@ -451,8 +467,17 @@ async function load(module,targetId=''){
 async function navigate(module,targetId='',afterLoad){
  if(state.loading)return;
  beginLoading('Abrindo sua área','Carregando os dados…');
- render();
- try{await load(module,targetId);afterLoad?.();}finally{endLoading();render();}
+ // Keep the current screen mounted while data loads; fast returns never flash a spinner.
+ const previousInert=app.inert;
+ app.inert=true;
+ app.setAttribute('aria-busy','true');
+ let dismiss=()=>{};
+ const busyTimer=setTimeout(()=>{dismiss=showBusyStatus({title:'Abrindo sua área',detail:'Carregando os dados…'});},150);
+ try{await load(module,targetId);afterLoad?.();}
+ finally{
+  clearTimeout(busyTimer);dismiss();app.inert=previousInert;app.removeAttribute('aria-busy');
+  endLoading();render();
+ }
 }
 async function action(work,module='users',targetId='',successNotice='Tudo certo! Alteração salva.'){
  if(state.loading)return;
@@ -532,7 +557,11 @@ function render(){if(!state.user)return auth();if(state.user.must_change_passwor
  onDeleteDiet:(id,userId)=>savePlan({id,user_id:userId},{remove:true}),
  onWaterGoal:(id,goal,mode='save')=>saveGoal(id,goal,mode),
  onWaterAmount:saveWater
- });}
+ });
+ const catalogCount=app.querySelector('.saude-home-card[data-module="foods-catalog"] small');
+ if(catalogCount&&!state.foodsLoaded)catalogCount.textContent='Abrir catálogo';
+ animateNavigation(JSON.stringify([state.user?.id,state.module,state.selectedUserId,state.diet?.id,state.template?.id,state.assessment?.id]),{loading:state.loading});
+}
 const inviteTokens=readAuthRedirect();
 if(inviteTokens){
  clearAuthRedirect();
