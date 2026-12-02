@@ -16,12 +16,12 @@ const fmtDate = (iso) => {
   return `${d}/${m}/${y}`;
 };
 
-const deltaLabel = (value, unit = '', invertGood = false) => {
-  if (value == null) return '—';
+const deltaLabel = (value, unit = '', invertGood = false, digits = 1) => {
+  if (value == null || !Number.isFinite(Number(value))) return { text: '—', tone: 'neutral' };
   const n = Number(value);
   const sign = n > 0 ? '+' : '';
-  const text = `${sign}${fmt(n)}${unit}`;
-  if (Math.abs(n) < 0.05) return { text: `0${unit}`, tone: 'neutral' };
+  const text = `${sign}${fmt(n, digits)}${unit}`;
+  if (Math.abs(n) < 0.5 * 10 ** -digits) return { text: `0${unit}`, tone: 'neutral' };
   const good = invertGood ? n > 0 : n < 0;
   return { text, tone: good ? 'good' : 'warn' };
 };
@@ -45,6 +45,14 @@ function field(name, label, value, { type = 'number', step = '0.1', min, max, in
 
 function metricCard(label, value, hint = '') {
   return `<article class="av-metric"><small>${esc(label)}</small><strong>${esc(value)}</strong>${hint ? `<span>${esc(hint)}</span>` : ''}</article>`;
+}
+
+function assessmentWarnings(assessment) {
+  return (assessment.assessment_warnings || []).map((warning) => `<p class="av-banner av-banner--warn" role="status">${esc(warning)}</p>`).join('');
+}
+
+function comparisonWarning(delta) {
+  return [delta?.composition_warning, delta?.tape_warning].filter(Boolean).map((warning) => `<p class="av-banner av-banner--warn" role="status">${esc(warning)}</p>`).join('');
 }
 
 export function renderAssessmentList({ profile, assessments = [], editable = false } = {}) {
@@ -91,8 +99,7 @@ export function renderAssessmentDetail(assessment, { editable = false, profile =
   if (!assessment) {
     return `<section class="module-page av-page"><button class="back-link" type="button" data-action="back-to-assessments">‹ Voltar</button><p class="saude-empty-row">Avaliação não encontrada.</p></section>`;
   }
-  const bfHint = assessment.body_fat_category?.label
-    || (editable ? (assessment.body_fat_method_label || '') : '');
+  const bfHint = assessment.body_fat_category?.label || assessment.body_fat_method_label || '';
   const ideal = assessment.ideal_weight;
   const waistTone = assessment.waist_risk?.key === 'ok' ? '' : assessment.waist_risk ? ' av-metric--warn' : '';
   const whrTone = assessment.waist_hip_risk?.key === 'ok' ? '' : assessment.waist_hip_risk ? ' av-metric--warn' : '';
@@ -116,6 +123,7 @@ export function renderAssessmentDetail(assessment, { editable = false, profile =
       </header>
 
       <h2 class="av-result-title">Resumo</h2>
+      ${assessmentWarnings(assessment)}
       <div class="av-hero-grid">
         ${metricCard('Peso', `${fmt(assessment.peso_kg)} kg`)}
         ${metricCard('IMC', fmt(assessment.bmi), assessment.bmi_category?.label || '')}
@@ -127,17 +135,19 @@ export function renderAssessmentDetail(assessment, { editable = false, profile =
       </div>
       ${assessment.cintura_cm != null ? `<div class="av-hero-grid av-hero-grid--2">
         ${metricCard('Cintura', `${fmt(assessment.cintura_cm)} cm`, assessment.waist_risk?.label || '')}
-        ${ideal ? metricCard('Faixa de peso', `${fmt(ideal.min_kg)}–${fmt(ideal.max_kg)} kg`, 'Referência saudável') : ''}
+        ${ideal ? metricCard('Faixa de peso', `${fmt(ideal.min_kg)}–${fmt(ideal.max_kg)} kg`, 'Referência por IMC') : ''}
       </div>` : ''}
 
       ${delta ? `<h2 class="av-result-title">Desde ${esc(fmtDate(previous.avaliado_em))}</h2>
+      ${comparisonWarning(delta)}
       <div class="av-hero-grid av-hero-grid--2">
         ${evoCards.map((item) => `<article class="av-metric"><small>${esc(item.label)}</small><strong class="av-delta av-delta--${esc(item.tone)}">${esc(item.text)}</strong></article>`).join('')}
       </div>
       ${delta.fat_loss_kg != null ? `<p class="av-meta-line">Perda de gordura: <strong>${esc(fmt(delta.fat_loss_kg))} kg</strong></p>` : ''}
       ${delta.lean_gain_kg != null ? `<p class="av-meta-line">Ganho de massa magra: <strong>${esc(fmt(delta.lean_gain_kg))} kg</strong></p>` : ''}` : ''}
 
-      <p class="av-hint">Valores estimados pelo seu professor. Em caso de dúvida, pergunte a ele.</p>
+      <p class="av-meta-line">Método do % gordura: <strong>${esc(assessment.body_fat_method_label || 'Indisponível')}</strong></p>
+      <p class="av-hint">Valores estimados pelo seu professor. Massa magra inclui água, órgãos e ossos, além dos músculos. Em caso de dúvida, pergunte a ele.</p>
     </section>`;
   }
 
@@ -153,6 +163,7 @@ export function renderAssessmentDetail(assessment, { editable = false, profile =
     </header>
 
     <h2 class="av-result-title">Composição</h2>
+    ${assessmentWarnings(assessment)}
     <div class="av-hero-grid">
       ${metricCard('Peso', `${fmt(assessment.peso_kg)} kg`)}
       ${metricCard('IMC', fmt(assessment.bmi), assessment.bmi_category?.label || '')}
@@ -165,6 +176,7 @@ export function renderAssessmentDetail(assessment, { editable = false, profile =
     </div>
 
     ${delta ? `<h2 class="av-result-title">Evolução vs ${esc(fmtDate(previous.avaliado_em))}</h2>
+    ${comparisonWarning(delta)}
     <div class="av-hero-grid av-hero-grid--2">
       ${evoCards.map((item) => `<article class="av-metric"><small>${esc(item.label)}</small><strong class="av-delta av-delta--${esc(item.tone)}">${esc(item.text)}</strong></article>`).join('')}
     </div>
@@ -179,12 +191,13 @@ export function renderAssessmentDetail(assessment, { editable = false, profile =
 
     <h2 class="av-result-title">Metabolismo e referência</h2>
     <div class="av-hero-grid av-hero-grid--2">
-      ${metricCard('TMB Mifflin', assessment.tmb_mifflin_kcal != null ? `${fmt(assessment.tmb_mifflin_kcal, 0)} kcal` : '—', 'Gasto basal estimado')}
-      ${metricCard('TMB Cunningham', assessment.tmb_cunningham_kcal != null ? `${fmt(assessment.tmb_cunningham_kcal, 0)} kcal` : '—', 'A partir da massa magra')}
+      ${metricCard('Gasto em repouso · Mifflin', assessment.tmb_mifflin_kcal != null ? `${fmt(assessment.tmb_mifflin_kcal, 0)} kcal/dia` : '—', 'Estimativa em repouso')}
+      ${metricCard('TMB Cunningham', assessment.tmb_cunningham_kcal != null ? `${fmt(assessment.tmb_cunningham_kcal, 0)} kcal/dia` : '—', 'A partir da massa magra estimada')}
     </div>
     ${ideal ? `<p class="av-meta-line">Faixa de peso (IMC 18,5–24,9): <strong>${esc(fmt(ideal.min_kg))}–${esc(fmt(ideal.max_kg))} kg</strong></p>` : ''}
     ${assessment.body_fat_method_label ? `<p class="av-meta-line">Método do % gordura: <strong>${esc(assessment.body_fat_method_label)}</strong></p>` : '<p class="av-banner av-banner--warn">Sem % gordura — confira medidas.</p>'}
-    <p class="av-hint">Estimativas indicativas (OMS / Jackson-Pollock / Navy / Mifflin). Não substituem avaliação clínica.</p>
+    <p class="av-hint">Massa magra inclui água, órgãos e ossos, além dos músculos. O gasto basal/em repouso não representa o gasto total diário nem uma meta de ingestão.</p>
+    <p class="av-hint">Estimativas indicativas (OMS / Jackson-Pollock / Siri / Navy / Mifflin / Cunningham). Referência de % gordura: Gallagher, 20–79 anos. Não substituem avaliação clínica.</p>
 
     <div class="av-sticky-actions">
       <button type="button" class="saude-btn saude-btn--danger" data-action="delete-assessment" data-id="${esc(assessment.id)}">Excluir</button>
@@ -203,6 +216,7 @@ export function renderAssessmentEditor({ assessment = null, profile = null, edit
   const profileHeight = profile?.altura_cm ?? profile?.height_cm;
   const heightValue = a.altura_cm ?? profileHeight ?? '';
   const heightFromCadastro = !editing && profileHeight != null && profileHeight !== '';
+  const waistProtocol = a.protocolo_cintura || (editing ? '' : 'who');
 
   return `<section class="module-page av-page">
     <button class="back-link" type="button" data-action="back-to-assessments">‹ Voltar</button>
@@ -230,9 +244,14 @@ export function renderAssessmentEditor({ assessment = null, profile = null, edit
       <details class="av-section av-section--fold">
         <summary><span class="av-section__title">2. Fita métrica</span><small>Navy, RCQ e risco de cintura</small>${CHEVRON_FOLD}</summary>
         <div class="av-section__body av-fold-body">
+          <label class="av-field" for="av-protocolo_cintura"><span>Protocolo da cintura ${REQUIRED_MARK}</span><select name="protocolo_cintura" id="av-protocolo_cintura" required>
+            <option value=""${waistProtocol === '' ? ' selected' : ''}>Confirme o local da medição</option>
+            <option value="who"${waistProtocol === 'who' ? ' selected' : ''}>OMS — risco metabólico e RCQ</option>
+            <option value="navy"${waistProtocol === 'navy' ? ' selected' : ''}>US Navy — estimativa de gordura por fita</option>
+          </select><small>OMS: ponto médio entre a última costela e a crista ilíaca, ao final de uma expiração normal. US Navy: homens no nível do umbigo; mulheres na menor cintura. Não reutilize medidas de locais diferentes.</small></label>
           <div class="av-row-2">
             ${field('pescoco_cm', 'Pescoço (cm)', a.pescoco_cm ?? '', { min: 20, max: 80, required: true, hint: 'Usado na fórmula US Navy do % gordura' })}
-            ${field('cintura_cm', 'Cintura (cm)', a.cintura_cm ?? '', { min: 40, max: 200, required: true, hint: male ? 'Navy + risco metabólico (umbigo)' : 'Navy + risco metabólico (ponto mais estreito)' })}
+            ${field('cintura_cm', 'Cintura (cm)', a.cintura_cm ?? '', { min: 40, max: 200, required: true, hint: 'Meça no local do protocolo selecionado. Só o protocolo OMS recebe classificação de risco.' })}
           </div>
           ${field('quadril_cm', 'Quadril (cm)', a.quadril_cm ?? '', { min: 40, max: 200, required: true, hint: 'RCQ (cintura÷quadril) e Navy feminino' })}
         </div>
@@ -257,7 +276,7 @@ export function renderAssessmentEditor({ assessment = null, profile = null, edit
         <summary><span class="av-section__title">4. Observações</span><small>Opcional · só histórico</small>${CHEVRON_FOLD}</summary>
         <div class="av-section__body av-fold-body">
           <input type="hidden" name="metodo_preferido" value="auto">
-          <input type="hidden" name="gordura_pct_informada" value="">
+          <input type="hidden" name="gordura_pct_informada" value="${esc(a.gordura_pct_informada ?? '')}">
           <label class="av-field" for="av-obs"><span>Observações</span><textarea name="observacoes" id="av-obs" rows="2" maxlength="2000" placeholder="Ex.: horário, jejum, observações da medição">${esc(a.observacoes || '')}</textarea><small>Não entra no cálculo — só histórico. Relatório: JP7 se as 7 dobras existirem; senão JP3; senão fita.</small></label>
         </div>
       </details>
@@ -288,7 +307,7 @@ export function renderAssessmentCompare({ assessments = [], fromId = '', toId = 
     { label: 'Massa gorda', ...deltaLabel(d.delta_fat_mass_kg, ' kg') },
     { label: 'Massa magra', ...deltaLabel(d.delta_lean_mass_kg, ' kg', true) },
     { label: 'Cintura', ...deltaLabel(d.delta_cintura_cm, ' cm') },
-    { label: 'RCQ', ...deltaLabel(d.delta_waist_hip_ratio, '') },
+    { label: 'RCQ', ...deltaLabel(d.delta_waist_hip_ratio, '', false, 2) },
   ] : [];
 
   return `<section class="module-page av-page">
@@ -307,6 +326,7 @@ export function renderAssessmentCompare({ assessments = [], fromId = '', toId = 
     </form>
     ${comparison ? `
       <div class="av-compare-summary">
+        ${comparisonWarning(d)}
         <p><strong>${esc(fmtDate(comparison.older.avaliado_em))}</strong> → <strong>${esc(fmtDate(comparison.newer.avaliado_em))}</strong></p>
         ${d.fat_loss_kg ? `<p class="av-tone-good">Perda de gordura: <strong>${esc(fmt(d.fat_loss_kg))} kg</strong></p>` : ''}
         ${d.lean_gain_kg ? `<p class="av-tone-good">Ganho de massa magra: <strong>${esc(fmt(d.lean_gain_kg))} kg</strong></p>` : ''}

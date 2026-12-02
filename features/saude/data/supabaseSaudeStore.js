@@ -2,11 +2,29 @@ import { randomUUID } from 'node:crypto';
 import { getSupabaseAdmin } from '../../../lib/supabase.js';
 import { listAvailableStudents } from '../../auth/service/supabaseAuthService.js';
 import { createEmptyDietMeals, todayDietDate, DIET_MEALS } from '../service/dietasService.js';
+import { enrichList, validateAssessmentInput } from '../service/avaliacoesService.js';
 
 const MEAL_TITLE = Object.fromEntries(DIET_MEALS.map((m) => [m.tipo, m.titulo]));
 
 function db() {
   return getSupabaseAdmin();
+}
+
+const ASSESSMENT_COLS = 'id, user_id, avaliado_em, peso_kg, altura_cm, pescoco_cm, cintura_cm, quadril_cm, peito_mm, axilar_media_mm, triceps_mm, subescapular_mm, abdominal_mm, suprailiaca_mm, coxa_mm, gordura_pct_informada, metodo_preferido, protocolo_cintura, observacoes, created_at, updated_at';
+
+async function assessmentProfile(userId) {
+  const { data, error } = await db().from('health_user_profiles')
+    .select('nome, sexo, data_nascimento, altura_cm').eq('user_id', userId).maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+async function assessmentRows(userId) {
+  const { data, error } = await db().from('health_body_assessments')
+    .select(ASSESSMENT_COLS).eq('user_id', userId)
+    .order('avaliado_em', { ascending: false }).order('created_at', { ascending: false });
+  if (error) throw error;
+  return data || [];
 }
 
 function normalizedMeals(source) {
@@ -373,8 +391,26 @@ export const supabaseSaudeStore = {
   },
 
   async getProfessorUsers(professorId) {
-    const students = await listAvailableStudents(professorId);
-    if (!students.length) return [];
+    const available = await listAvailableStudents(professorId);
+    if (!available.length) return [];
+    const { data: assessmentStats, error: assessmentStatsError } = await db()
+      .rpc('health_professor_assessment_stats', { p_professor_id: professorId });
+    if (assessmentStatsError) throw assessmentStatsError;
+    const assessmentByUser = new Map((assessmentStats || []).map((row) => [row.user_id, row]));
+    const students = available.map((student) => {
+      const stats = assessmentByUser.get(student.id);
+      const latest = stats?.latest_assessment
+        ? enrichList([stats.latest_assessment], student)[0]
+        : null;
+      return {
+        ...student,
+        assessment_count: Number(stats?.assessment_count || 0),
+        latest_assessment: latest ? {
+          id: latest.id, avaliado_em: latest.avaliado_em, peso_kg: latest.peso_kg,
+          bmi: latest.bmi, body_fat_pct: latest.body_fat_pct,
+        } : null,
+      };
+    });
 
     const { data: rpcData, error: rpcErr } = await db().rpc('health_professor_student_stats', {
       p_professor_id: professorId,
@@ -758,14 +794,52 @@ export const supabaseSaudeStore = {
     }));
   },
 
-  // Avaliações corporais: protótipo só no mock local (FORCE_MOCK=true).
-  async getAssessments() { return []; },
-  async getProfessorAssessments(_professorId, studentId) {
-    return { user: { id: studentId }, assessments: [] };
+  async getAssessments(studentId) {
+    const [profile, rows] = await Promise.all([assessmentProfile(studentId), assessmentRows(studentId)]);
+    return enrichList(rows, profile || {});
   },
-  async getAssessment() { return null; },
-  async saveAssessment() {
-    return { error: 'Avaliações corporais ainda não estão disponíveis neste ambiente. Use o modo mock local.' };
+  async getProfessorAssessments(professorId, studentId) {
+    if (!(await this.hasStudent(studentId, professorId))) return null;
+    const [profile, rows] = await Promise.all([assessmentProfile(studentId), assessmentRows(studentId)]);
+    if (!profile) return null;
+    return {
+      user: {
+        id: studentId, name: profile.nome || '', role: 'student', professor_id: professorId,
+        sexo: profile.sexo, data_nascimento: profile.data_nascimento, altura_cm: profile.altura_cm,
+      },
+      assessments: enrichList(rows, profile),
+    };
   },
-  async deleteAssessment() { return false; },
+  async getAssessment(studentId, assessmentId) {
+    const { data, error } = await db().from('health_body_assessments')
+      .select(ASSESSMENT_COLS).eq('user_id', studentId).eq('id', assessmentId).maybeSingle();
+    if (error) throw error;
+    if (!data) return null;
+    return enrichList([data], await assessmentProfile(studentId) || {})[0];
+  },
+  async saveAssessment(studentId, input, assessmentId) {
+    const profile = await assessmentProfile(studentId);
+    if (!profile) return { error: 'Aluno não encontrado.' };
+    const validated = validateAssessmentInput(input, profile);
+    if (validated.error) return { error: validated.error };
+    // Payload is an explicit allowlist; input cannot change ownership, id or calculated values.
+    const payload = { ...validated.data, user_id: studentId };
+    let query;
+    if (assessmentId) {
+      query = db().from('health_body_assessments').update(payload)
+        .eq('user_id', studentId).eq('id', assessmentId);
+    } else {
+      query = db().from('health_body_assessments').insert(payload);
+    }
+    const { data, error } = await query.select(ASSESSMENT_COLS).maybeSingle();
+    if (error) throw error;
+    if (!data) return { error: 'Avaliação não encontrada.' };
+    return { assessment: enrichList([data], profile)[0] };
+  },
+  async deleteAssessment(studentId, assessmentId) {
+    const { error, count } = await db().from('health_body_assessments')
+      .delete({ count: 'exact' }).eq('user_id', studentId).eq('id', assessmentId);
+    if (error) throw error;
+    return (count || 0) > 0;
+  },
 };

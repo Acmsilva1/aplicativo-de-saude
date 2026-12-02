@@ -1,4 +1,4 @@
-import { enrichAssessment, compareAssessments } from './bodyCompositionService.js';
+import { enrichAssessment, compareAssessments, validDate, ageOnDate } from './bodyCompositionService.js';
 
 function num(value, { min = 0, max = 1e6, allowEmpty = true } = {}) {
   if (value == null || value === '') return allowEmpty ? null : NaN;
@@ -11,7 +11,8 @@ export function normalizeAssessmentInput(input = {}) {
   const avaliadoEm = String(input.avaliado_em || '').slice(0, 10);
   // Sempre auto: relatório usa as medidas preenchidas (pinça → fita → manual).
   return {
-    avaliado_em: /^\d{4}-\d{2}-\d{2}$/.test(avaliadoEm) ? avaliadoEm : null,
+    avaliado_em: validDate(avaliadoEm) ? avaliadoEm : null,
+    protocolo_cintura: input.protocolo_cintura || null,
     peso_kg: num(input.peso_kg, { min: 20, max: 400, allowEmpty: false }),
     altura_cm: num(input.altura_cm, { min: 100, max: 250, allowEmpty: false }),
     pescoco_cm: num(input.pescoco_cm, { min: 20, max: 80 }),
@@ -36,7 +37,11 @@ export function validateAssessmentInput(input, profile = {}) {
     ...input,
     altura_cm: input.altura_cm != null && input.altura_cm !== '' ? input.altura_cm : profileHeight,
   });
-  if (!data.avaliado_em) return { error: 'Informe a data da avaliação.', data };
+  if (!data.avaliado_em) return { error: 'Informe uma data válida para a avaliação.', data };
+  if (data.avaliado_em > new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })) return { error: 'A data da avaliação não pode estar no futuro.', data };
+  if (data.protocolo_cintura != null && !['who', 'navy'].includes(data.protocolo_cintura)) return { error: 'Protocolo de cintura inválido.', data };
+  const age = ageOnDate(profile.data_nascimento || profile.birth_date, data.avaliado_em);
+  if (age == null || age < 18) return { error: 'Este módulo atende adultos: confira a data de nascimento (18 anos ou mais).', data };
   if (!Number.isFinite(data.peso_kg)) return { error: 'Peso deve ficar entre 20 e 400 kg.', data };
   if (!Number.isFinite(data.altura_cm)) {
     return { error: 'Cadastre a altura do aluno (100–250 cm) ou informe neste formulário.', data };
@@ -70,7 +75,7 @@ export function validateAssessmentInput(input, profile = {}) {
     if (Number.isNaN(data[key])) return { error: `${label} inválido.`, data };
     if (data[key] == null) return { error: `Informe ${label}.`, data };
   }
-  if (!(data.cintura_cm > data.pescoco_cm)) {
+  if (data.protocolo_cintura === 'navy' && sex === 'male' && !(data.cintura_cm > data.pescoco_cm)) {
     return { error: 'A cintura precisa ser maior que o pescoço.', data };
   }
 
@@ -104,7 +109,7 @@ export function buildComparison(assessments, fromId, toId, profile) {
   const enriched = enrichList(assessments, profile);
   const a = enriched.find((item) => item.id === fromId);
   const b = enriched.find((item) => item.id === toId);
-  if (!a || !b) return null;
+  if (!a || !b || a.id === b.id) return null;
   const [older, newer] = a.avaliado_em <= b.avaliado_em ? [a, b] : [b, a];
   return {
     older,

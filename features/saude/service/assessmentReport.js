@@ -17,13 +17,13 @@ const fmtDate = (iso) => {
   return `${d}/${m}/${y}`;
 };
 
-const fmtDelta = (value, unit = '', invertGood = false) => {
+const fmtDelta = (value, unit = '', invertGood = false, digits = 1) => {
   if (value == null || Number.isNaN(Number(value))) return { text: '—', tone: 'neutral' };
   const n = Number(value);
-  if (Math.abs(n) < 0.05) return { text: `0${unit}`, tone: 'neutral' };
+  if (Math.abs(n) < 0.5 * 10 ** -digits) return { text: `0${unit}`, tone: 'neutral' };
   const sign = n > 0 ? '+' : '';
   const good = invertGood ? n > 0 : n < 0;
-  return { text: `${sign}${fmt(n)}${unit}`, tone: good ? 'good' : 'warn' };
+  return { text: `${sign}${fmt(n, digits)}${unit}`, tone: good ? 'good' : 'warn' };
 };
 
 /** Avaliação imediatamente anterior (por data) à atual. */
@@ -49,8 +49,8 @@ function row(label, value, hint = '') {
   return `<tr><th>${esc(label)}</th><td>${esc(value)}</td>${hint ? `<td class="hint">${esc(hint)}</td>` : '<td class="hint"></td>'}</tr>`;
 }
 
-function deltaRow(label, value, unit = '', invertGood = false) {
-  const d = fmtDelta(value, unit, invertGood);
+function deltaRow(label, value, unit = '', invertGood = false, digits = 1) {
+  const d = fmtDelta(value, unit, invertGood, digits);
   return `<tr><th>${esc(label)}</th><td class="delta delta--${d.tone}">${esc(d.text)}</td></tr>`;
 }
 
@@ -64,6 +64,8 @@ function buildReportHtml({ assessment, profile, previous, delta }) {
     <section>
       <h2>Evolução desde o registro anterior</h2>
       <p class="sub">Comparando <strong>${esc(fmtDate(previous.avaliado_em))}</strong> → <strong>${esc(fmtDate(assessment.avaliado_em))}</strong></p>
+      ${delta.composition_warning ? `<p class="sub">${esc(delta.composition_warning)}</p>` : ''}
+      ${delta.tape_warning ? `<p class="sub">${esc(delta.tape_warning)}</p>` : ''}
       <table class="delta-table">
         ${deltaRow('% Gordura corporal', delta.delta_body_fat_pct, ' pp')}
         ${deltaRow('Massa gorda', delta.delta_fat_mass_kg, ' kg')}
@@ -71,7 +73,7 @@ function buildReportHtml({ assessment, profile, previous, delta }) {
         ${deltaRow('Peso', delta.delta_peso_kg, ' kg')}
         ${deltaRow('IMC', delta.delta_bmi)}
         ${deltaRow('Cintura', delta.delta_cintura_cm, ' cm')}
-        ${deltaRow('RCQ', delta.delta_waist_hip_ratio)}
+        ${deltaRow('RCQ', delta.delta_waist_hip_ratio, '', false, 2)}
       </table>
       ${delta.fat_loss_kg != null ? `<p class="highlight">Perda de gordura: <strong>${esc(fmt(delta.fat_loss_kg))} kg</strong></p>` : ''}
       ${delta.lean_gain_kg != null ? `<p class="highlight">Ganho de massa magra: <strong>${esc(fmt(delta.lean_gain_kg))} kg</strong></p>` : ''}
@@ -123,9 +125,10 @@ function buildReportHtml({ assessment, profile, previous, delta }) {
   <p class="brand">Ritmo Saúde</p>
   <h1>Relatório de avaliação corporal</h1>
   <p class="meta">${esc(name)} · ${esc(sexLabel)}${assessment.age_at_assessment != null ? ` · ${assessment.age_at_assessment} anos` : ''} · ${esc(fmtDate(assessment.avaliado_em))}</p>
+  ${(assessment.assessment_warnings || []).map((warning) => `<p class="sub">${esc(warning)}</p>`).join('')}
 
   <section>
-    <h2>Composição corporal (macros)</h2>
+    <h2>Composição corporal estimada</h2>
     <div class="macros">
       <article class="macro"><small>% Gordura</small><strong>${assessment.body_fat_pct != null ? `${esc(fmt(assessment.body_fat_pct))}%` : '—'}</strong><span>${esc(assessment.body_fat_category?.label || assessment.body_fat_method_label || '')}</span></article>
       <article class="macro"><small>Massa gorda</small><strong>${assessment.fat_mass_kg != null ? `${esc(fmt(assessment.fat_mass_kg))} kg` : '—'}</strong><span>Peso × % gordura</span></article>
@@ -138,6 +141,7 @@ function buildReportHtml({ assessment, profile, previous, delta }) {
       ${row('% Magra', assessment.lean_mass_pct != null ? `${fmt(assessment.lean_mass_pct)}%` : '—')}
       ${row('Método % gordura', assessment.body_fat_method_label || '—')}
     </table>
+    <p class="sub">Massa magra inclui água, órgãos e ossos, além dos músculos.</p>
   </section>
 
   ${evolutionBlock}
@@ -149,16 +153,18 @@ function buildReportHtml({ assessment, profile, previous, delta }) {
       ${row('Quadril', `${fmt(assessment.quadril_cm)} cm`)}
       ${row('RCQ', fmt(assessment.waist_hip_ratio, 2), assessment.waist_hip_risk?.label || '')}
       ${row('Pescoço', `${fmt(assessment.pescoco_cm)} cm`)}
+      ${row('Protocolo da cintura', assessment.protocolo_cintura === 'who' ? 'OMS — ponto médio entre última costela e crista ilíaca' : assessment.protocolo_cintura === 'navy' ? 'US Navy — umbigo (homens) / menor cintura (mulheres)' : 'Não informado; classificação de risco indisponível')}
     </table>
   </section>
 
   <section>
     <h2>Metabolismo e referência</h2>
     <table>
-      ${row('TMB Mifflin', assessment.tmb_mifflin_kcal != null ? `${fmt(assessment.tmb_mifflin_kcal, 0)} kcal` : '—', 'Gasto basal estimado')}
-      ${row('TMB Cunningham', assessment.tmb_cunningham_kcal != null ? `${fmt(assessment.tmb_cunningham_kcal, 0)} kcal` : '—', 'A partir da massa magra')}
+      ${row('Gasto em repouso · Mifflin', assessment.tmb_mifflin_kcal != null ? `${fmt(assessment.tmb_mifflin_kcal, 0)} kcal/dia` : '—', 'Estimativa em repouso')}
+      ${row('TMB Cunningham', assessment.tmb_cunningham_kcal != null ? `${fmt(assessment.tmb_cunningham_kcal, 0)} kcal/dia` : '—', 'A partir da massa magra estimada')}
       ${ideal ? row('Faixa de peso (IMC 18,5–24,9)', `${fmt(ideal.min_kg)}–${fmt(ideal.max_kg)} kg`) : ''}
     </table>
+    <p class="sub">O gasto basal/em repouso não representa o gasto total diário nem uma meta de ingestão.</p>
   </section>
 
   <section>
@@ -178,7 +184,7 @@ function buildReportHtml({ assessment, profile, previous, delta }) {
 
   ${assessment.observacoes ? `<section><h2>Observações</h2><p class="sub">${esc(assessment.observacoes)}</p></section>` : ''}
 
-  <p class="foot">Estimativas indicativas (OMS / Jackson-Pollock / Navy / Mifflin). Não substituem avaliação clínica. Gerado em ${esc(new Date().toLocaleString('pt-BR'))}.</p>
+  <p class="foot">Estimativas indicativas (OMS / Jackson-Pollock / Siri / Navy / Mifflin / Cunningham). Referência de % gordura: Gallagher, 20–79 anos. Não substituem avaliação clínica. Gerado em ${esc(new Date().toLocaleString('pt-BR'))}.</p>
 </body>
 </html>`;
 }
