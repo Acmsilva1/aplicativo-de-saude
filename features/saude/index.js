@@ -15,6 +15,7 @@ import { openAssessmentPdfReport } from './service/assessmentReport.js';
 import { labelWithRequired, requiredLegend } from '../../lib/formRequired.js';
 import { CHEVRON_FOLD, CHEVRON_ICON } from '../../lib/icons.js';
 import { formatBrazilPhone } from '../../lib/phone.js';
+import { renderFoodCatalogPage, renderFoodCatalogRows, renderFoodPickerList } from './foodCatalogView.js';
 
 const esc = (value) => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;');
 const profileId = (profile) => String(profile?.id ?? profile?.user_id ?? '');
@@ -181,9 +182,10 @@ function renderDietStartModal(templates = []) {
   </section></div>`;
 }
 
-function renderProfessorHome({ profiles = [], templates = [] } = {}) {
+function renderProfessorHome({ profiles = [], templates = [], foods = [] } = {}) {
   const studentCount = profiles.length;
   const dietCount = templates.length;
+  const foodCount = foods.length;
   return `<section class="module-page saude-home-page">
     <header class="module-heading"><div><span class="eyebrow">ÁREA DO PROFESSOR</span><h1>🏠 Início</h1><p>Escolha por onde começar: alunos ou dietas.</p></div></header>
     <div class="saude-home-grid">
@@ -198,6 +200,12 @@ function renderProfessorHome({ profiles = [], templates = [] } = {}) {
         <strong>Dietas</strong>
         <span>Modelos para reutilizar.</span>
         <small>${dietCount} modelo${dietCount === 1 ? '' : 's'}</small>
+      </button>
+      <button type="button" class="saude-home-card" data-module="foods-catalog">
+        <span class="saude-home-card__icon" aria-hidden="true">🥗</span>
+        <strong>Alimentos</strong>
+        <span>Catálogo com busca e macros.</span>
+        <small>${foodCount} item${foodCount === 1 ? '' : 's'}</small>
       </button>
     </div>
   </section>`;
@@ -259,7 +267,7 @@ function renderProfessorProfiles(profiles = [], selectedUserId = '') {
 
 function renderPortfolio(templates = []) {
   const rows = templates.map((template) => navRow({ action: 'open-template', id: template.id, icon: template.semanal ? '📅' : '🍽️', label: template.titulo || template.title || 'Modelo sem título', meta: template.semanal ? '📅 Semanal' : '📌 Fixa', detail: template.objetivo || template.observacoes || 'Modelo reutilizável' })).join('');
-  return `<section class="module-page"><header class="module-heading"><div><span class="eyebrow">BIBLIOTECA DO PROFESSOR</span><h1>📚 Portfólio de dietas</h1><p>Crie modelos independentes para reutilizar em diferentes alunos.</p></div><button type="button" class="button button--primary" data-module="createTemplate">➕ Novo modelo</button></header><p class="fin-section-label">🗂️ Modelos · ${templates.length}</p><ul class="fin-list">${rows || '<li class="saude-empty-row">🗂️ Nenhum modelo cadastrado ainda.</li>'}</ul></section>`;
+  return `<section class="module-page"><header class="module-heading"><div><span class="eyebrow">BIBLIOTECA DO PROFESSOR</span><h1>📚 Portfólio de dietas</h1><p>Crie modelos independentes para reutilizar em diferentes alunos.</p></div><div class="saude-heading-actions"><button type="button" class="button" data-module="foods-catalog">🥗 Catálogo de alimentos</button><button type="button" class="button button--primary" data-module="createTemplate">➕ Novo modelo</button></div></header><p class="fin-section-label">🗂️ Modelos · ${templates.length}</p><ul class="fin-list">${rows || '<li class="saude-empty-row">🗂️ Nenhum modelo cadastrado ainda.</li>'}</ul></section>`;
 }
 
 function renderTemplateDetail(template) {
@@ -352,15 +360,12 @@ function renderFoodItemRows(items = [], mealType, dayKey = '') {
 function renderDietItemModal({ foods = [], item = null } = {}) {
   const selectedId = String(item?.food_id ?? item?.alimento_id ?? '');
   const selectedFood = foods.find((food) => String(food.id) === selectedId) || foods.find((food) => (food.item || '').toLowerCase() === String(item?.nome || item?.item || '').toLowerCase());
-  const categories = [...new Set(foods.map((food) => food.categoria).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
-  const foodOptions = categories.length
-    ? categories.map((category) => `<optgroup label="${esc(category)}">${foods.filter((food) => food.categoria === category).map((food) => `<option value="${esc(food.id)}" ${String(food.id) === String(selectedFood?.id || '') ? 'selected' : ''}>${esc(food.item)}</option>`).join('')}</optgroup>`).join('')
-    : foods.map((food) => `<option value="${esc(food.id)}" ${String(food.id) === String(selectedFood?.id || '') ? 'selected' : ''}>${esc(food.item)}${food.categoria ? ` · ${esc(food.categoria)}` : ''}</option>`).join('');
   const unit = item?.quantidade_unidade || 'g';
   const selectedChip = selectedFood
     ? `<span class="saude-inline-tag" data-food-selected-chip><span aria-hidden="true">🥗</span> ${esc(selectedFood.item)}${selectedFood.categoria ? ` · ${esc(selectedFood.categoria)}` : ''}</span>`
     : '<span class="saude-inline-tag is-muted" data-food-selected-chip>🥗 Escolha um alimento</span>';
-  return `<div class="saude-modal-backdrop" data-food-modal><section class="saude-diet-modal" role="dialog" aria-modal="true" aria-labelledby="food-item-title"><header class="saude-diet-modal__header"><div><h2 id="food-item-title">${item ? '✏️ Editar alimento' : '🥗 Adicionar alimento'}</h2><p>Selecione um alimento do catálogo e informe a quantidade.</p></div><button class="saude-icon-btn" type="button" data-food-action="cancel" aria-label="Fechar">×</button></header><div class="saude-editor-form">${requiredLegend()}${foods.length ? `<label class="saude-food-picker"><span class="saude-choice-label">${labelWithRequired('🥗 Alimento', true)}</span>${selectedChip}<select data-food-field="food_id" required><option value="">Selecione um alimento</option>${foodOptions}</select></label>` : `<label>${labelWithRequired('Nome do alimento', true)}<input data-food-field="nome" required value="${esc(item?.nome || item?.item || '')}" placeholder="Ex.: Aveia"></label>`}<label>${labelWithRequired('Quantidade', true)}<input data-food-field="quantidade_valor" type="number" min="0.01" max="10000" step="0.01" required value="${esc(item?.quantidade_valor ?? '')}"></label>${renderChoiceOptions({ name: 'quantidade_unidade', label: '📏 Unidade', value: unit, required: true, options: FOOD_UNIT_OPTIONS, fieldAttrs: 'data-food-field="quantidade_unidade"' })}<label>Observação (opcional)<textarea data-food-field="observacao" rows="2">${esc(item?.observacao || '')}</textarea></label><div class="saude-editor__actions"><button type="button" class="saude-btn" data-food-action="cancel">Cancelar</button><button type="button" class="saude-btn saude-btn--primary" data-food-action="save">Salvar alimento</button></div></div></section></div>`;
+  const initialQuery = selectedFood?.item || '';
+  return `<div class="saude-modal-backdrop" data-food-modal><section class="saude-diet-modal" role="dialog" aria-modal="true" aria-labelledby="food-item-title"><header class="saude-diet-modal__header"><div><h2 id="food-item-title">${item ? '✏️ Editar alimento' : '🥗 Adicionar alimento'}</h2><p>Busque no catálogo e informe a quantidade. Macros em geral por 100 g.</p></div><button class="saude-icon-btn" type="button" data-food-action="cancel" aria-label="Fechar">×</button></header><div class="saude-editor-form">${requiredLegend()}${foods.length ? `<div class="saude-food-picker"><span class="saude-choice-label">${labelWithRequired('🥗 Alimento', true)}</span>${selectedChip}<input type="hidden" data-food-field="food_id" value="${esc(selectedFood?.id || '')}" required /><label class="saude-food-picker-search">Buscar<input type="search" data-food-picker-query value="${esc(initialQuery)}" placeholder="Digite o nome ou categoria" autocomplete="off" /></label><div data-food-picker-results>${renderFoodPickerList(foods, { query: initialQuery, selectedId: selectedFood?.id || '' })}</div></div>` : `<label>${labelWithRequired('Nome do alimento', true)}<input data-food-field="nome" required value="${esc(item?.nome || item?.item || '')}" placeholder="Ex.: Aveia"></label>`}<label>${labelWithRequired('Quantidade', true)}<input data-food-field="quantidade_valor" type="number" min="0.01" max="10000" step="0.01" required value="${esc(item?.quantidade_valor ?? '')}"></label>${renderChoiceOptions({ name: 'quantidade_unidade', label: '📏 Unidade', value: unit, required: true, options: FOOD_UNIT_OPTIONS, fieldAttrs: 'data-food-field="quantidade_unidade"' })}<label>Observação (opcional)<textarea data-food-field="observacao" rows="2">${esc(item?.observacao || '')}</textarea></label><div class="saude-editor__actions"><button type="button" class="saude-btn" data-food-action="cancel">Cancelar</button><button type="button" class="saude-btn saude-btn--primary" data-food-action="save">Salvar alimento</button></div></div></section></div>`;
 }
 
 function renderDietEditor({ diet = null, profiles = [], selectedUserId = '', editing = false, templateMode = false, foods = [], itemContext = null } = {}) {
@@ -572,11 +577,12 @@ function renderAccounts(accounts = [], currentUser = null) {
     const mustChange = account.must_change_password || account.mustChangePassword;
     const missingProfessor = account.role === 'student' && !account.professor_id;
     const professorLink = account.role === 'student' && account.professor_name ? ` · Professor: ${account.professor_name}` : '';
+    const trialLabel = isAdminAccount ? '' : account.trial_expired ? ' · Teste encerrado' : account.trial_started_at ? ` · Teste: ${account.trial_days_remaining} dia(s)` : ' · Teste não iniciado';
     const missingProfessorBadge = missingProfessor
       ? '<span class="saude-inline-tag is-warning saude-account-alert" role="status">Sem professor — atribua um novo, senão o aluno fica sem acompanhamento.</span>'
       : '';
     const manageActions = canManageAccess
-      ? `<button class="saude-row-action is-danger" type="button" data-delete-account data-id="${esc(id)}">Excluir</button><button class="saude-row-action ${active ? 'is-danger' : 'is-primary'}" type="button" data-admin-access data-id="${esc(id)}" data-enabled="${active}">${active ? 'Pausar acesso' : 'Liberar acesso'}</button>`
+      ? `<button class="saude-row-action" type="button" data-reset-trial data-id="${esc(id)}">${account.trial_expired ? 'Iniciar novo teste' : 'Reiniciar teste'}</button><button class="saude-row-action is-danger" type="button" data-delete-account data-id="${esc(id)}">Excluir</button><button class="saude-row-action ${active ? 'is-danger' : 'is-primary'}" type="button" data-admin-access data-id="${esc(id)}" data-enabled="${active}">${active ? 'Pausar acesso' : 'Liberar acesso'}</button>`
       : (isSelf ? '<span class="saude-inline-tag">Sua conta</span>' : '');
     const resendLabel = mustChange ? 'Reenviar convite' : 'Enviar link de nova senha';
     const resendAction = mustChange && active && !isAdminAccount
@@ -584,7 +590,7 @@ function renderAccounts(accounts = [], currentUser = null) {
       : (!mustChange && active && !isAdminAccount
         ? `<button class="saude-row-action" type="button" data-regenerate-password data-id="${esc(id)}" title="${esc(resendLabel)}">${esc(resendLabel)}</button>`
         : '');
-    return `<li class="saude-student-row"><div class="saude-student-row__identity"><span class="saude-avatar" aria-hidden="true">${esc(String(account.name || account.nome || '?').slice(0, 1).toUpperCase())}</span><span><strong>${esc(account.name || account.nome || 'Conta')}</strong><small>${esc(account.email || '')}</small></span></div><div class="saude-student-row__summary"><span>${esc(role)}</span><small>${active ? 'Acesso ativo' : 'Acesso pausado'}${mustChange ? ' · Aguardando definição de senha' : ''}${esc(professorLink)}</small>${missingProfessorBadge}</div><div class="saude-student-row__actions">${resendAction}<button class="saude-row-action" type="button" data-edit-account data-id="${esc(id)}">Editar</button>${manageActions}</div></li>`;
+    return `<li class="saude-student-row"><div class="saude-student-row__identity"><span class="saude-avatar" aria-hidden="true">${esc(String(account.name || account.nome || '?').slice(0, 1).toUpperCase())}</span><span><strong>${esc(account.name || account.nome || 'Conta')}</strong><small>${esc(account.email || '')}</small></span></div><div class="saude-student-row__summary"><span>${esc(role)}</span><small>${active ? 'Acesso ativo' : 'Acesso pausado'}${mustChange ? ' · Aguardando definição de senha' : ''}${esc(professorLink)}${esc(trialLabel)}</small>${missingProfessorBadge}</div><div class="saude-student-row__actions">${resendAction}<button class="saude-row-action" type="button" data-edit-account data-id="${esc(id)}">Editar</button>${manageActions}</div></li>`;
   }).join('');
   return `<section class="module-page"><header class="module-heading"><div><span class="eyebrow">ADMINISTRAÇÃO</span><h1>Contas</h1><p>Cadastre professores e alunos e controle o acesso à plataforma.</p></div><button type="button" class="button button--primary" data-module="createAccount">Nova conta</button></header><p class="fin-section-label">Contas cadastradas · ${accounts.length}</p><ul class="fin-list saude-student-list">${rows || '<li class="saude-empty-row">Nenhuma conta cadastrada.</li>'}</ul></section>`;
 }
@@ -687,12 +693,14 @@ export function renderSaudeContent(container, {
   onEditAccount,
   onDeleteAccount,
   onAccountAccess,
+  onResetAccountTrial,
   onRegeneratePassword,
   onSaveTemplate,
   onDeleteTemplate,
   onUseTemplate,
   onSaveAssessment,
   onDeleteAssessment,
+  onCreateFood,
   onLogout,
   onPrivacy,
 }) {
@@ -724,6 +732,12 @@ export function renderSaudeContent(container, {
     else if (state.module === 'editTemplate') content = renderDietEditor({ templateMode: true, editing: true, foods: state.foods || [], diet: state.templateDraft || state.template });
     else if (state.module === 'template-detail') content = renderTemplateDetail(state.template);
     else if (state.module === 'portfolio') content = renderPortfolio(state.templates || []);
+    else if (state.module === 'foods-catalog') content = renderFoodCatalogPage({
+      foods: state.foods || [],
+      query: state.foodCatalogQuery || '',
+      categoria: state.foodCatalogCategory || '',
+      showForm: Boolean(state.foodCatalogShowForm),
+    });
     else if (state.module === 'diet-detail') content = renderDietDetail(state.diet, { editable: true, profile, showWeek: true, foods: state.foods || [] });
     else if (state.module === 'diets') content = renderDietsList(state.profiles, state.diets, state.selectedUserId);
     else if (state.module === 'monitor') content = renderWater(state.monitor?.water, { editable: false, canSetGoal: true, showBack: true, userId: state.monitor?.user?.id || state.selectedUserId, title: 'Água', userName: profileName(state.monitor?.user || profile), error: state.moduleError });
@@ -738,7 +752,7 @@ export function renderSaudeContent(container, {
       toId: state.compareToId,
     });
     else if (state.module === 'users') content = renderProfessorProfiles(state.profiles, state.selectedUserId);
-    else content = renderProfessorHome({ profiles: state.profiles || [], templates: state.templates || [] });
+    else content = renderProfessorHome({ profiles: state.profiles || [], templates: state.templates || [], foods: state.foods || [] });
   } else content = renderStudentHome(state);
 
   ensureWaterDropStyles();
@@ -787,6 +801,60 @@ export function renderSaudeContent(container, {
   }));
 
   container.querySelectorAll('[data-module]').forEach((button) => button.addEventListener('click', () => onNavigate?.(button.dataset.module)));
+
+  const foodCatalog = container.querySelector('.saude-food-catalog-page');
+  if (foodCatalog) {
+    const refreshCatalogList = () => {
+      const { count, html } = renderFoodCatalogRows(state.foods || [], {
+        query: state.foodCatalogQuery || '',
+        categoria: state.foodCatalogCategory || '',
+      });
+      const list = foodCatalog.querySelector('[data-food-catalog-list]');
+      const label = foodCatalog.querySelector('[data-food-catalog-count]');
+      if (list) list.innerHTML = html;
+      if (label) {
+        label.textContent = `📋 ${count} alimento${count === 1 ? '' : 's'}${count > 300 ? ' · mostrando os 300 primeiros' : ''} · total no catálogo ${(state.foods || []).length}`;
+      }
+    };
+    foodCatalog.querySelector('[data-food-catalog-query]')?.addEventListener('input', (event) => {
+      state.foodCatalogQuery = event.target.value;
+      refreshCatalogList();
+    });
+    foodCatalog.querySelector('[data-food-catalog-category]')?.addEventListener('change', (event) => {
+      state.foodCatalogCategory = event.target.value;
+      refreshCatalogList();
+    });
+    foodCatalog.querySelectorAll('[data-food-catalog-action]').forEach((button) => {
+      button.addEventListener('click', () => {
+        state.foodCatalogShowForm = button.dataset.foodCatalogAction === 'show-form';
+        onNavigate?.('foods-catalog');
+      });
+    });
+    foodCatalog.querySelector('[data-food-create-form]')?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const payload = Object.fromEntries(new FormData(form).entries());
+      const button = form.querySelector('button[type="submit"]');
+      if (button) {
+        button.disabled = true;
+        button.classList.add('is-busy');
+      }
+      try {
+        await onCreateFood?.(payload);
+        state.foodCatalogShowForm = false;
+        state.foodCatalogQuery = payload.item || state.foodCatalogQuery;
+        onNavigate?.('foods-catalog');
+      } catch (error) {
+        showToast(error.message || 'Não foi possível cadastrar o alimento.', { type: 'error' });
+      } finally {
+        if (button) {
+          button.disabled = false;
+          button.classList.remove('is-busy');
+        }
+      }
+    });
+  }
+
   const positionDrillPanel = (drill) => {
     const toggle = drill.querySelector('[data-student-drill-toggle]');
     const panel = drill.querySelector('.saude-drill-sheet__panel');
@@ -1004,6 +1072,9 @@ export function renderSaudeContent(container, {
     if (await confirmAction(message, { title, confirmLabel: pending ? 'Reenviar convite' : 'Enviar link' })) onRegeneratePassword?.(button.dataset.id);
   }));
   container.querySelectorAll('[data-admin-access]').forEach((button) => button.addEventListener('click', () => onAccountAccess?.(button.dataset.id, button.dataset.enabled !== 'true')));
+  container.querySelectorAll('[data-reset-trial]').forEach((button) => button.addEventListener('click', async () => {
+    if (await confirmAction('A conta receberá 30 dias de teste a partir de hoje.', { title: 'Reiniciar período de teste?', confirmLabel: 'Reiniciar teste' })) onResetAccountTrial?.(button.dataset.id);
+  }));
   container.querySelectorAll('[data-edit-account]').forEach((button) => button.addEventListener('click', () => onNavigate?.('editAccount', button.dataset.id)));
   container.querySelectorAll('[data-delete-account]').forEach((button) => button.addEventListener('click', async () => {
     if (await confirmAction('O usuário perderá o acesso à plataforma.', { title: 'Excluir esta conta?', confirmLabel: 'Excluir conta' })) onDeleteAccount?.(button.dataset.id);
@@ -1124,16 +1195,35 @@ export function renderSaudeContent(container, {
     }
     if (name === 'formato') applyDietFormat(dietForm, value === 'weekly');
   });
-  dietForm?.addEventListener('change', (event) => {
-    const select = event.target.closest('[data-food-field="food_id"]');
-    if (!select) return;
-    const food = (state.foods || []).find((item) => String(item.id) === String(select.value));
-    const chip = dietForm.querySelector('[data-food-selected-chip]');
-    if (!chip) return;
-    chip.classList.toggle('is-muted', !food);
-    chip.innerHTML = food
-      ? `<span aria-hidden="true">🥗</span> ${esc(food.item)}${food.categoria ? ` · ${esc(food.categoria)}` : ''}`
-      : '🥗 Escolha um alimento';
+  const syncFoodPickerSelection = (foodId) => {
+    const modal = dietForm?.querySelector('[data-food-modal]');
+    if (!modal) return;
+    const food = (state.foods || []).find((item) => String(item.id) === String(foodId));
+    const hidden = modal.querySelector('[data-food-field="food_id"]');
+    const chip = modal.querySelector('[data-food-selected-chip]');
+    if (hidden) hidden.value = food ? String(food.id) : '';
+    if (chip) {
+      chip.classList.toggle('is-muted', !food);
+      chip.innerHTML = food
+        ? `<span aria-hidden="true">🥗</span> ${esc(food.item)}${food.categoria ? ` · ${esc(food.categoria)}` : ''}`
+        : '🥗 Escolha um alimento';
+    }
+    const results = modal.querySelector('[data-food-picker-results]');
+    const query = modal.querySelector('[data-food-picker-query]')?.value || '';
+    if (results) results.innerHTML = renderFoodPickerList(state.foods || [], { query, selectedId: food?.id || '' });
+  };
+  dietForm?.addEventListener('input', (event) => {
+    const search = event.target.closest('[data-food-picker-query]');
+    if (!search) return;
+    const modal = dietForm.querySelector('[data-food-modal]');
+    const results = modal?.querySelector('[data-food-picker-results]');
+    const selectedId = modal?.querySelector('[data-food-field="food_id"]')?.value || '';
+    if (results) results.innerHTML = renderFoodPickerList(state.foods || [], { query: search.value, selectedId });
+  });
+  dietForm?.addEventListener('click', (event) => {
+    const pick = event.target.closest('[data-food-pick]');
+    if (!pick) return;
+    syncFoodPickerSelection(pick.dataset.foodPick);
   });
 
   const currentMealItems = (mealType, dayKey = '') => {
@@ -1179,7 +1269,11 @@ export function renderSaudeContent(container, {
       const amount = modal.querySelector('[data-food-field="quantidade_valor"]')?.value || '';
       const unit = modal.querySelector('[data-food-field="quantidade_unidade"]')?.value || 'g';
       const name = food?.item || modal.querySelector('[data-food-field="nome"]')?.value?.trim() || '';
-      if (select && !foodId) { select.reportValidity(); select.focus(); return; }
+      if (select && !foodId) {
+        showToast('Escolha um alimento do catálogo.', { type: 'error' });
+        modal.querySelector('[data-food-picker-query]')?.focus();
+        return;
+      }
       if (!name) { modal.querySelector('[data-food-field="nome"]')?.focus(); return; }
       if (!(Number(amount) > 0)) { modal.querySelector('[data-food-field="quantidade_valor"]')?.reportValidity(); return; }
       const item = { alimento_id: food?.id || null, food_id: food?.id || null, nome: name, quantidade_valor: Number(amount), quantidade_unidade: unit, quantidade: `${amount} ${unit}`, observacao: modal.querySelector('[data-food-field="observacao"]')?.value?.trim() || '' };

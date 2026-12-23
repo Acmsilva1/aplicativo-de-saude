@@ -347,6 +347,13 @@ export function updateDemoAccount(id, { name, email, role, professor_id, phone, 
   return { account: publicAccount(a) };
 }
 
+export function resetDemoAccountTrial(id) {
+  const account = accounts.find((entry) => entry.id === id);
+  if (!account || account.role === 'admin') return null;
+  account.trial_started_at = new Date().toISOString();
+  return publicAccount(account);
+}
+
 export function deleteDemoAccount(id) {
   const index = accounts.findIndex((x) => x.id === id);
   if (index < 0) return { ok: false, error: 'Conta não encontrada.' };

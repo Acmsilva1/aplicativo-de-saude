@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { foodNameKey } from '../../../lib/foodNameKey.js';
 import { getSupabaseAdmin } from '../../../lib/supabase.js';
 import { listAvailableStudents } from '../../auth/service/supabaseAuthService.js';
 import { createEmptyDietMeals, todayDietDate, DIET_MEALS } from '../service/dietasService.js';
@@ -794,6 +795,79 @@ export const supabaseSaudeStore = {
       observacoes: food.observacoes,
       fonte_nutricional: food.fonte_nutricional,
     }));
+  },
+
+  async createAlimento(payload = {}) {
+    const item = String(payload.item || payload.nome || '').trim().slice(0, 200);
+    const categoria = String(payload.categoria || 'Cadastro manual').trim().slice(0, 80) || 'Cadastro manual';
+    if (!item) return { error: 'Informe o nome do alimento.' };
+    const key = foodNameKey(item);
+    if (!key) return { error: 'Informe o nome do alimento.' };
+    const kcal = Number(payload.kcal_100g);
+    const proteina = Number(payload.proteina_100g);
+    const carboidrato = Number(payload.carboidrato_100g);
+    const gordura = Number(payload.gordura_100g);
+    if (![kcal, proteina, carboidrato, gordura].every((n) => Number.isFinite(n) && n >= 0)) {
+      return { error: 'Informe kcal, proteína, carboidrato e gordura por 100 g (ou por unidade, se a porção for 1 un).' };
+    }
+    const peso = payload.peso_referencia_g == null || payload.peso_referencia_g === ''
+      ? null
+      : Number(payload.peso_referencia_g);
+    if (peso != null && !(Number.isFinite(peso) && peso > 0 && peso <= 10000)) {
+      return { error: 'Peso de referência inválido.' };
+    }
+    const { data: existingRows, error: existingError } = await db()
+      .from('health_alimentos')
+      .select('id, item');
+    if (existingError) throw existingError;
+    if ((existingRows || []).some((row) => foodNameKey(row.item) === key)) {
+      return { error: 'Já existe um alimento com esse nome.' };
+    }
+    const { data: maxRow } = await db()
+      .from('health_alimentos')
+      .select('source_order')
+      .order('source_order', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    const sourceOrder = Number(maxRow?.source_order || 0) + 1;
+    const row = {
+      source_order: sourceOrder,
+      categoria,
+      item,
+      porcao_equivalente: String(payload.porcao || payload.porcao_equivalente || (peso ? `${peso} g` : '100 g')).slice(0, 200),
+      peso_referencia_g: peso,
+      kcal_100g: kcal,
+      proteina_100g: proteina,
+      carboidrato_100g: carboidrato,
+      gordura_100g: gordura,
+      observacoes: String(payload.observacoes || '').trim().slice(0, 500) || null,
+      fonte_nutricional: String(payload.fonte_nutricional || 'Cadastro do professor').slice(0, 200),
+    };
+    const { data, error } = await db()
+      .from('health_alimentos')
+      .insert(row)
+      .select('id, source_order, categoria, item, porcao_equivalente, peso_referencia_g, kcal_100g, proteina_100g, carboidrato_100g, gordura_100g, observacoes, fonte_nutricional')
+      .single();
+    if (error) {
+      if (error.code === '23505') return { error: 'Já existe um alimento com esse nome.' };
+      throw error;
+    }
+    return {
+      food: {
+        id: data.id,
+        source_order: data.source_order,
+        categoria: data.categoria,
+        item: data.item,
+        porcao: data.porcao_equivalente,
+        peso_referencia_g: data.peso_referencia_g == null ? null : Number(data.peso_referencia_g),
+        kcal_100g: Number(data.kcal_100g),
+        proteina_100g: Number(data.proteina_100g),
+        carboidrato_100g: Number(data.carboidrato_100g),
+        gordura_100g: Number(data.gordura_100g),
+        observacoes: data.observacoes,
+        fonte_nutricional: data.fonte_nutricional,
+      },
+    };
   },
 
   async getAssessments(studentId) {

@@ -56,8 +56,14 @@ export default async function handler(req, res) {
         ? res.json(result)
         : res.status(404).json({ error: 'Aluno não encontrado ou não vinculado ao seu perfil de professor.' });
     }
-    if (resource === 'professor-alimentos' && professor && req.method === 'GET') {
-      return res.json({ foods: await store.listAlimentos() });
+    if (resource === 'professor-alimentos' && professor) {
+      if (req.method === 'GET') return res.json({ foods: await store.listAlimentos() });
+      if (req.method === 'POST') {
+        const result = await store.createAlimento(req.body || {});
+        return result.food
+          ? res.status(201).json(result)
+          : res.status(400).json({ error: result.error || 'Não foi possível cadastrar o alimento.' });
+      }
     }
     if (resource === 'professor-portfolio' && professor) {
       if (req.method === 'GET') return res.json({ templates: await store.getTemplates(user.id) });

@@ -7,6 +7,7 @@ import {
   createAccount,
   sendPasswordSetupEmail,
   setAccountAccess,
+  resetAccountTrial,
   updateAccount,
   deleteAccount,
   changePassword,
@@ -140,6 +141,11 @@ export default async function handler(req, res) {
         return res.status(400).json({ error: 'Você não pode pausar ou liberar o próprio acesso.' });
       }
       const account = await setAccountAccess(targetId, req.body.access);
+      return account ? res.json({ account }) : res.status(400).json({ error: 'Conta indisponível ou protegida.' });
+    }
+    if (resource === 'account-trial' && req.method === 'PATCH') {
+      const targetId = String(req.body?.id || '');
+      const account = await resetAccountTrial(targetId);
       return account ? res.json({ account }) : res.status(400).json({ error: 'Conta indisponível ou protegida.' });
     }
     return res.status(405).json({ error: 'Ação não disponível.' });

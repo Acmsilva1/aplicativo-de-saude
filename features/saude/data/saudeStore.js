@@ -48,4 +48,5 @@ export const saudeStore = {
     }
     return supabaseSaudeStore.listAlimentos();
   },
+  createAlimento: (...args) => call('createAlimento', ...args),
 };

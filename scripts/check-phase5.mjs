@@ -32,6 +32,9 @@ const bio = mock.createDemoAccount({
   role: 'student',
   phone: '27988516302',
   professor_id: created.account.id,
+  sexo: 'male',
+  data_nascimento: '1990-01-01',
+  altura_cm: 175,
 });
 assert.ok(bio.account?.id, bio.error || 'aluno criado');
 mock.completeDemoInvite(

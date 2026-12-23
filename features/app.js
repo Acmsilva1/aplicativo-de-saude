@@ -21,7 +21,7 @@ import { showToast } from './saude/service/uiConfirmation.js';
 const app=document.querySelector('#app');
 const animateNavigation=createNavigationMotion(app);
 const responseCache=createRequestCache({ttlMs:30000,maxEntries:40});
-const state={user:null,module:'users',loading:false,loadingTitle:'',loadingDetail:'',moduleError:'',accounts:[],accountsLoaded:false,metrics:null,profiles:[],profilesLoaded:false,diets:[],diet:null,water:null,monitor:null,selectedUserId:'',templates:[],templatesLoaded:false,template:null,templateDraft:null,dietDraft:null,dietSourceSelected:false,foodItemContext:null,foods:[],foodsLoaded:false,assessments:[],assessment:null,assessmentDraft:null,compareFromId:'',compareToId:'',notice:''};
+const state={user:null,module:'users',loading:false,loadingTitle:'',loadingDetail:'',moduleError:'',accounts:[],accountsLoaded:false,metrics:null,profiles:[],profilesLoaded:false,diets:[],diet:null,water:null,monitor:null,selectedUserId:'',templates:[],templatesLoaded:false,template:null,templateDraft:null,dietDraft:null,dietSourceSelected:false,foodItemContext:null,foods:[],foodsLoaded:false,foodCatalogQuery:'',foodCatalogCategory:'',foodCatalogShowForm:false,assessments:[],assessment:null,assessmentDraft:null,compareFromId:'',compareToId:'',notice:''};
 function beginLoading(title='Aguarde',detail='Carregando…'){
  state.loading=true;state.loadingTitle=title;state.loadingDetail=detail;
 }
@@ -548,6 +548,7 @@ function render(){if(!state.user)return auth();if(state.user.must_change_passwor
  onCreateAccount:payload=>createAccount(payload),
  onRegeneratePassword:resendPasswordLink,
  onAccountAccess:(id,access)=>action(()=>request('/api/auth?resource=account-access',{method:'PATCH',body:JSON.stringify({id,access})}),'accounts','',access?'Acesso liberado.':'Acesso bloqueado.'),
+  onResetAccountTrial:id=>action(()=>request('/api/auth?resource=account-trial',{method:'PATCH',body:JSON.stringify({id})}),'accounts','','Período de teste reiniciado por 30 dias.'),
  onEditAccount:payload=>action(async()=>{const result=await request('/api/auth?resource=accounts',{method:'PATCH',body:JSON.stringify(payload)});if(result.account.id===state.user.id)state.user=result.account;},'accounts','','Conta atualizada.'),
  onDeleteAccount:id=>action(()=>request('/api/auth?resource=accounts',{method:'DELETE',body:JSON.stringify({id})}),'accounts','',(result)=>result?.unlinkedStudents?`Conta excluída. Alunos ficaram sem professor; reatribua nas contas.`:'Conta excluída.'),
  onSaveAssessment:(payload,userId,assessmentId)=>action(()=>request('/api/saude?resource=professor-avaliacao',{method:assessmentId?'PATCH':'POST',body:JSON.stringify({...payload,user_id:userId,id:assessmentId||undefined})}),'assessments',userId,assessmentId?'Avaliação atualizada.':'Avaliação registrada.'),
@@ -560,7 +561,16 @@ function render(){if(!state.user)return auth();if(state.user.must_change_passwor
  onSetDietVisibility:(id,userId,visible)=>savePlan({id,user_id:userId,action:'visibility',visible_to_student:visible},{visibility:true}),
  onDeleteDiet:(id,userId)=>savePlan({id,user_id:userId},{remove:true}),
  onWaterGoal:(id,goal,mode='save')=>saveGoal(id,goal,mode),
- onWaterAmount:saveWater
+ onWaterAmount:saveWater,
+ onCreateFood:async(payload)=>{
+  const result=await request('/api/saude?resource=professor-alimentos',{method:'POST',body:JSON.stringify(payload)});
+  if(result.food){
+   state.foods=[result.food,...(state.foods||[]).filter((food)=>String(food.id)!==String(result.food.id))];
+   state.foodsLoaded=true;
+   state.notice={text:`Alimento “${result.food.item}” cadastrado.`,type:'success'};
+  }
+  return result.food;
+ },
  });
  const catalogCount=app.querySelector('.saude-home-card[data-module="foods-catalog"] small');
  if(catalogCount&&!state.foodsLoaded)catalogCount.textContent='Abrir catálogo';

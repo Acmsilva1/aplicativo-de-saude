@@ -66,6 +66,10 @@ export async function setAccountAccess(id, access) {
   return useMockData() ? mock.setAccountAccess(id, access) : real.setAccountAccess(id, access);
 }
 
+export async function resetAccountTrial(id) {
+  return useMockData() ? mock.resetDemoAccountTrial(id) : real.resetAccountTrial(id);
+}
+
 export async function deleteAccount(id) {
   return useMockData() ? mock.deleteDemoAccount(id) : real.deleteAccount(id);
 }

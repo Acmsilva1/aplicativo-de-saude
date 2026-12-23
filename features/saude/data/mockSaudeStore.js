@@ -2,6 +2,7 @@ import { listAvailableStudents } from '../../auth/service/mockAuthService.js';
 import { randomUUID } from 'node:crypto';
 import { createEmptyDietMeals, todayDietDate } from '../service/dietasService.js';
 import { enrichList, validateAssessmentInput } from '../service/avaliacoesService.js';
+import { foodNameKey } from '../../../lib/foodNameKey.js';
 import { ALIMENTOS_NUTRICIONAIS } from './alimentosNutricionais.js';
 const users = new Map();
 function seedAssessments(id) {
@@ -141,5 +142,20 @@ export const mockSaudeStore = {
  setWaterGoal(id,goal,name){const d=dataFor(id);d.goal=goal;d.goalName=String(name||d.goalName||'Hidratação diária').slice(0,80);return this.getWater(id);},
  deleteWaterGoal(id){const d=dataFor(id);d.goal=null;return this.getWater(id);},
  listAlimentos(){return structuredClone(ALIMENTOS_NUTRICIONAIS.map(food=>({...food,id:food.id??food.source_order})));},
+ createAlimento(payload={}){
+  const item=String(payload.item||payload.nome||'').trim().slice(0,200);
+  const categoria=String(payload.categoria||'Cadastro manual').trim().slice(0,80)||'Cadastro manual';
+  if(!item)return {error:'Informe o nome do alimento.'};
+  const key=foodNameKey(item);
+  if(!key)return {error:'Informe o nome do alimento.'};
+  const kcal=Number(payload.kcal_100g),proteina=Number(payload.proteina_100g),carboidrato=Number(payload.carboidrato_100g),gordura=Number(payload.gordura_100g);
+  if(![kcal,proteina,carboidrato,gordura].every(n=>Number.isFinite(n)&&n>=0))return {error:'Informe kcal, proteína, carboidrato e gordura por 100 g (ou por unidade).'};
+  if(ALIMENTOS_NUTRICIONAIS.some(food=>foodNameKey(food.item)===key))return {error:'Já existe um alimento com esse nome.'};
+  const peso=payload.peso_referencia_g==null||payload.peso_referencia_g===''?null:Number(payload.peso_referencia_g);
+  const source_order=Math.max(0,...ALIMENTOS_NUTRICIONAIS.map(food=>Number(food.source_order)||0))+1;
+  const food={id:source_order,source_order,categoria,item,porcao:String(payload.porcao||payload.porcao_equivalente||(peso?`${peso} g`:'100 g')).slice(0,200),peso_referencia_g:peso,kcal_100g:kcal,proteina_100g:proteina,carboidrato_100g:carboidrato,gordura_100g:gordura,observacoes:String(payload.observacoes||'').trim().slice(0,500)||null,fonte_nutricional:String(payload.fonte_nutricional||'Cadastro do professor').slice(0,200)};
+  ALIMENTOS_NUTRICIONAIS.push(food);
+  return {food:structuredClone(food)};
+ },
  addWater(id,amount,requestId){const d=dataFor(id);const rid=String(requestId||'').trim();if(rid&&d.entries.some(x=>x.request_id===rid))return this.getWater(id);d.entries.push({id:randomUUID(),request_id:rid||randomUUID(),amount_ml:amount,date:todayDietDate(),time:new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}).format(new Date())});return this.getWater(id);}
 };

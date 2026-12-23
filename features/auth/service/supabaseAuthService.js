@@ -717,6 +717,17 @@ export async function setAccountAccess(id, access) {
   return loadAccount(id, { includeDisabled: true });
 }
 
+export async function resetAccountTrial(id) {
+  const current = await loadAccount(id, { includeDisabled: true });
+  if (!current || current.role === 'admin') return null;
+  const { error } = await getSupabaseAdmin()
+    .from('health_user_profiles')
+    .update({ trial_started_at: new Date().toISOString() })
+    .eq('user_id', id);
+  if (error) return null;
+  return await loadAccount(id, { includeDisabled: true });
+}
+
 function deleteFailure(error, fallback = 'Não foi possível excluir a conta.') {
   const message = String(error?.message || error || '').trim();
   return { ok: false, error: message || fallback };

@@ -1,5 +1,6 @@
 import fs from 'fs';
 import { ALIMENTOS_NUTRICIONAIS } from '../features/saude/data/alimentosNutricionais.js';
+import { assertUniqueFoodNames, foodNameKey } from '../lib/foodNameKey.js';
 
 function sqlStr(v) {
   if (v == null) return 'null';
@@ -13,13 +14,24 @@ function sqlNum(v, fallback = null) {
   return String(n);
 }
 
-const rows = ALIMENTOS_NUTRICIONAIS.map((a) => (
-  `  (${a.source_order}, ${sqlStr(a.categoria)}, ${sqlStr(a.item)}, ${sqlStr(a.porcao || '')}, ${sqlNum(a.peso_referencia_g)}, ${sqlNum(a.kcal_100g, 0)}, ${sqlNum(a.proteina_100g, 0)}, ${sqlNum(a.carboidrato_100g, 0)}, ${sqlNum(a.gordura_100g, 0)}, ${sqlStr(a.observacoes)}, ${sqlStr(a.fonte_nutricional || 'Cadastro manual')})`
-)).join(',\n');
+const uniqueFoods = [];
+const seen = new Set();
+for (const food of ALIMENTOS_NUTRICIONAIS) {
+  const key = foodNameKey(food.item);
+  if (!key || seen.has(key)) continue;
+  seen.add(key);
+  uniqueFoods.push(food);
+}
+assertUniqueFoodNames(uniqueFoods, 'seed de alimentos');
 
-const sql = `-- Seed do catálogo health_alimentos (${ALIMENTOS_NUTRICIONAIS.length} itens do mock local).
+const rows = uniqueFoods.map((a, index) => {
+  const sourceOrder = index + 1;
+  return `  (${sourceOrder}, ${sqlStr(a.categoria)}, ${sqlStr(a.item)}, ${sqlStr(a.porcao || '')}, ${sqlNum(a.peso_referencia_g)}, ${sqlNum(a.kcal_100g, 0)}, ${sqlNum(a.proteina_100g, 0)}, ${sqlNum(a.carboidrato_100g, 0)}, ${sqlNum(a.gordura_100g, 0)}, ${sqlStr(a.observacoes)}, ${sqlStr(a.fonte_nutricional || 'Cadastro manual')})`;
+}).join(',\n');
+
+const sql = `-- Seed do catálogo health_alimentos (${uniqueFoods.length} itens únicos).
 -- Rodar DEPOIS de 20261120000002_alimentos_catalog.sql
--- Idempotente via ON CONFLICT (source_order).
+-- Idempotente via ON CONFLICT (source_order). Nomes únicos (case/acento-insensitive no app).
 
 begin;
 
@@ -61,4 +73,4 @@ commit;
 
 fs.mkdirSync('supabase/seed', { recursive: true });
 fs.writeFileSync('supabase/seed/health_alimentos.sql', sql, 'utf8');
-console.log(`ok ${ALIMENTOS_NUTRICIONAIS.length} rows -> supabase/seed/health_alimentos.sql`);
+console.log(`ok ${uniqueFoods.length} rows únicos -> supabase/seed/health_alimentos.sql`);
